@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -20,10 +20,12 @@ interface JDAndGapStepProps {
   focusNotes: string;
   matchReport: MatchGapReport | null;
   isMatching: boolean;
+  matchError?: string | null;
+  lastAnalyzedAt?: string | null;
   isTailoring: boolean;
   onJobDescriptionChange: (value: string) => void;
   onFocusNotesChange: (value: string) => void;
-  onRunLocalMatch: () => void;
+  onRunLocalMatch: () => Promise<boolean>;
   onAddVerifiedSkill: (skill: string) => void;
   onTailorWithGemini: () => void;
 }
@@ -34,6 +36,8 @@ export function JDAndGapStep({
   focusNotes,
   matchReport,
   isMatching,
+  matchError,
+  lastAnalyzedAt,
   isTailoring,
   onJobDescriptionChange,
   onFocusNotesChange,
@@ -41,8 +45,18 @@ export function JDAndGapStep({
   onAddVerifiedSkill,
   onTailorWithGemini,
 }: JDAndGapStepProps) {
+  const reportRef = useRef<HTMLElement>(null);
   const emptyProfile = isProfileEmpty(profile);
   const canTailor = !emptyProfile && jobDescription.trim().length > 0 && !isTailoring;
+
+  const handleAnalyzeClick = async () => {
+    const ok = await onRunLocalMatch();
+    if (ok) {
+      window.setTimeout(() => {
+        reportRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }, 60);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -57,23 +71,36 @@ export function JDAndGapStep({
               Paste the target job description
             </h2>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={!jobDescription.trim() || isMatching}
-            onClick={onRunLocalMatch}
-          >
-            {isMatching ? (
-              <>
-                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                Analyzing...
-              </>
-            ) : (
-              "Analyze Locally"
+          <div className="flex items-center gap-2">
+            {lastAnalyzedAt && !isMatching && (
+              <span className="font-mono-label hidden text-[10px] text-[#645E55] sm:inline">
+                Updated {lastAnalyzedAt}
+              </span>
             )}
-          </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!jobDescription.trim() || isMatching}
+              onClick={() => void handleAnalyzeClick()}
+            >
+              {isMatching ? (
+                <>
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  Analyzing...
+                </>
+              ) : (
+                "Analyze Locally"
+              )}
+            </Button>
+          </div>
         </div>
+
+        {matchError && (
+          <div className="mt-3 rounded-md border border-[#F3D8B6] bg-[#FDF4E7] p-3 text-xs text-[#92400E]">
+            {matchError}
+          </div>
+        )}
 
         <Textarea
           className="mt-3 min-h-[190px] resize-y text-sm leading-relaxed"
@@ -97,7 +124,10 @@ export function JDAndGapStep({
 
       {/* Live Local Match & Gap Report */}
       {matchReport ? (
-        <section className="rounded-lg border border-[#E5E0D6] bg-white p-5 space-y-5">
+        <section
+          ref={reportRef}
+          className="rounded-lg border border-[#E5E0D6] bg-white p-5 space-y-5"
+        >
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#EEE9DF] pb-4">
             <div>
               <p className="font-mono-label text-[11px] uppercase tracking-wider text-[#645E55]">

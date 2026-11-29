@@ -1227,9 +1227,22 @@ class ResumeParser:
         for cleaned in items:
             if not cleaned:
                 continue
+            # Extract inline verification / credential URL if present
+            url = ""
+            work = cleaned
+            url_match = re.search(
+                r"(?:(?:url|link|credential|verify)\s*:\s*)?(https?://\S+|www\.\S+)",
+                work,
+                re.IGNORECASE,
+            )
+            if url_match:
+                url = url_match.group(1).rstrip(".,;)")
+                work = (
+                    work[: url_match.start()] + " " + work[url_match.end() :]
+                ).strip(" |—-•·")
+
             # Extract trailing parenthesized year/range cleanly
             date = ""
-            work = cleaned
             paren_year = re.search(r"\s*\(((?:19|20)\d{2}(?:\s*[-–—]\s*(?:19|20)\d{2})?)\)\s*$", work)
             if paren_year:
                 date = paren_year.group(1).strip()
@@ -1245,7 +1258,7 @@ class ResumeParser:
                     issuer = extra
                 else:
                     issuer = f"{issuer}, {extra}"
-            certs.append(CertificationEntry(name=name, issuer=issuer, date=date))
+            certs.append(CertificationEntry(name=name, issuer=issuer, date=date, url=url))
         return certs
 
     def parse_languages(self, lines: List[str]) -> List[str]:

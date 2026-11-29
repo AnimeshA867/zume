@@ -1,1 +1,23 @@
-backend/.gitignore
+# Python / Backend
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/app/nltk_data/
+
+# Node / Frontend
+node_modules/
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+next-env.d.ts
+
+# OS & Logs
+.DS_Store
+*.log

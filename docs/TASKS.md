@@ -55,9 +55,21 @@ Last updated: 2026-11-29
 - [x] Persist saved Candidate Profiles & Tailored Job Applications history in PostgreSQL (`storage.py` `PostgresStore` + `/api/profiles*` + `/api/applications*` + frontend `HistoryDrawer` & `Save to History`)
 - [x] **Test**: Verified live `docker compose up -d` healthy containers, Redis restart-proof caching, Postgres CRUD, real 2-page PDF parsing, and frontend `npm run lint && npm run build`
 
+## Phase 6 — Gemini Parse Verification & Full-Stack Docker Compose
+- [x] Implement `GeminiParseVerifier` (`backend/app/gemini_parse_verifier.py`) with `POST /api/parse-resume?verify_with_gemini=true`, `POST /api/verify-parse`, Redis cache (`zume:parse_verify:`), and ungrounded-contact revert guardrail
+- [x] Add frontend parse verification toggle, badge (`Verified accurate` / `Auto-corrected`), and `Re-verify` button in `profile-step.tsx`
+- [x] Add `backend/Dockerfile`, `frontend/Dockerfile` (`output: "standalone"`), `.dockerignore` files, and update `docker-compose.yml` to run all 4 services (`postgres`, `redis`, `backend`, `frontend`)
+- [x] **Test**: All 26 offline tests + live Gemini parse-verification test (`test_live_gemini_parse_verification`), `npm run lint && npm run build`, and live 4-container `docker compose up -d --build` verified (`/health` + `http://localhost:3000/`)
+- [x] Add Certificate `url` support (backend schema + parser + frontend input + clickable PDF link), fix `"Analyze Locally"` feedback/scroll UX, add `README.md` + `.env.example` templates, and clean `.gitignore`
+
 ---
 
 ## Phase Test & Verification Log
+- **Phase 6 — Gemini Parse Verification & Full-Stack Docker Compose (2026-11-29)**:
+  - `PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests -v` → **26 passed, 2 skipped in 1.65s** (includes `test_parse_verifier.py` unit, Redis cache, and `/api/parse-resume?verify_with_gemini=true` tests).
+  - `RUN_LIVE_GEMINI_TESTS=1 PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests/test_parse_verifier.py -k test_live_gemini_parse_verification -v` → **1 passed in 10.97s**.
+  - `cd frontend && npm run lint && npm run build` → **exit 0** (`standalone` build, `✔ No ESLint warnings or errors`).
+  - `docker compose up -d --build` → all 4 containers (`zume-postgres`, `zume-redis`, `zume-backend`, `zume-frontend`) up; `GET http://localhost:8000/health` and `GET http://localhost:3000/` verified live.
 - **Phase 5 + Real-World Parser Overhaul (2026-11-29)**:
   - `docker compose up -d` → `zume-postgres` (`postgres:16-alpine`) and `zume-redis` (`redis:7-alpine`) both `Up (healthy)`.
   - `PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests -v` → **22 passed, 1 skipped in 1.55s** (includes `test_parse_real_world_two_page_resume` + `test_redis_restart_proof_cache` + `test_postgres_profiles_and_applications_crud`).

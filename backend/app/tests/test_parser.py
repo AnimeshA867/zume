@@ -495,3 +495,22 @@ def test_parse_real_world_two_page_resume(client):
     assert len(api_p["projects"]) == 3
     assert len(api_p["education"]) == 2
 
+
+def test_parse_certification_with_url():
+    text = """Jordan Lee
+jordan@example.com
+
+Certifications
+- AWS Certified Solutions Architect | Amazon Web Services | 2024 | https://credly.com/badges/aws-123
+- LFS101: Introduction to Linux
+"""
+    res = ResumeParser().parse_text(text)
+    certs = res.profile.certifications
+    assert len(certs) == 2
+    assert certs[0].name == "AWS Certified Solutions Architect"
+    assert certs[0].issuer == "Amazon Web Services"
+    assert certs[0].date == "2024"
+    assert certs[0].url == "https://credly.com/badges/aws-123"
+    assert certs[1].name == "LFS101: Introduction to Linux"
+    assert certs[1].url == ""
+

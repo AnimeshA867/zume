@@ -89,6 +89,7 @@ export const SAMPLE_PROFILE: CandidateProfile = {
       name: "AWS Certified Developer - Associate",
       issuer: "Amazon Web Services",
       date: "2023",
+      url: "",
     },
   ],
   languages: ["English (Native)"],

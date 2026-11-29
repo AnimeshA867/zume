@@ -71,6 +71,8 @@ export function StudioWorkspace() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthError, setHealthError] = useState(false);
   const [isMatching, setIsMatching] = useState(false);
+  const [matchError, setMatchError] = useState<string | null>(null);
+  const [lastAnalyzedAt, setLastAnalyzedAt] = useState<string | null>(null);
   const [isTailoring, setIsTailoring] = useState(false);
   const [isSavingApplication, setIsSavingApplication] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -157,6 +159,7 @@ export function StudioWorkspace() {
     const trimmed = jobDescription.trim();
     if (!trimmed) {
       setMatchReport(null);
+      setMatchError(null);
       return;
     }
     const timer = window.setTimeout(async () => {
@@ -164,8 +167,14 @@ export function StudioWorkspace() {
       try {
         const report = await matchProfileToJD(profile, trimmed);
         setMatchReport(report);
-      } catch {
-        // Silent fallback if backend is offline while typing
+        setMatchError(null);
+        setLastAnalyzedAt(new Date().toLocaleTimeString());
+      } catch (err) {
+        setMatchError(
+          err instanceof Error
+            ? err.message
+            : "Local match API is unreachable on port 8000."
+        );
       } finally {
         setIsMatching(false);
       }
@@ -174,21 +183,31 @@ export function StudioWorkspace() {
     return () => window.clearTimeout(timer);
   }, [hydrated, profile, jobDescription]);
 
-  const handleRunLocalMatch = async () => {
-    if (!jobDescription.trim()) return;
+  const handleRunLocalMatch = async (): Promise<boolean> => {
+    if (!jobDescription.trim()) return false;
     setIsMatching(true);
+    setMatchError(null);
     try {
       const report = await matchProfileToJD(profile, jobDescription);
       setMatchReport(report);
+      setLastAnalyzedAt(new Date().toLocaleTimeString());
+      toast({
+        title: "Local analysis updated",
+        description: `${Math.round(report.overall_score)}% baseline match (${report.matched_required_skills.length}/${report.jd_analysis.required_skills.length} required skills) · 0 AI calls.`,
+      });
+      return true;
     } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Start the FastAPI server on port 8000.";
+      setMatchError(msg);
       toast({
         title: "Backend unreachable",
-        description:
-          err instanceof Error
-            ? err.message
-            : "Start the FastAPI server on port 8000.",
+        description: msg,
         variant: "destructive",
       });
+      return false;
     } finally {
       setIsMatching(false);
     }
@@ -584,6 +603,8 @@ export function StudioWorkspace() {
               focusNotes={focusNotes}
               matchReport={matchReport}
               isMatching={isMatching}
+              matchError={matchError}
+              lastAnalyzedAt={lastAnalyzedAt}
               isTailoring={isTailoring}
               onJobDescriptionChange={setJobDescription}
               onFocusNotesChange={setFocusNotes}

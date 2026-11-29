@@ -1,6 +1,6 @@
 # Zume — Visual Context Map
 
-Last updated: 2026-11-29 (Phase 5 + Real-World PDF Parser Overhaul)
+Last updated: 2026-11-29 (Full-Stack Docker Compose + Gemini Parse Verification)
 
 ## 1. Project Vision & Locked Decisions
 
@@ -49,9 +49,11 @@ flowchart TD
 ### Backend (`backend/`)
 | File | Current Role & Status | Upcoming Phase Action |
 |---|---|---|
-| `docker-compose.yml` | Local `postgres:16-alpine` (`5432`) and `redis:7-alpine` (`6379`) with persistent volumes & healthchecks. | Complete (Phase 5). |
-| `backend/app/main.py` | FastAPI app (`/health` reporting Gemini/Postgres/Redis, `/api/parse-resume`, `/api/analyze-jd`, `/api/match-profile-jd`, `/api/tailor-resume`, `/api/profiles*`, `/api/applications*`). | Complete through Phase 5. |
-| `backend/app/models.py` | Pydantic models including `CandidateProfile`, `ParseResumeResponse`, `JDAnalysisResponse`, `MatchGapReport`, `TailorResumeResponse`, `SavedProfileRecord`, `SavedApplicationRecord`. | Complete through Phase 5. |
+| `README.md`, `backend/.env.example`, `frontend/.env.example` | Public setup guide (Docker Compose + local dev + API docs) and safe environment templates. | Complete. |
+| `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile` | Full-stack local Docker Compose (`postgres:16-alpine`, `redis:7-alpine`, `backend` on `:8000`, standalone `frontend` on `:3000`) with healthchecks and volumes. | Complete. |
+| `backend/app/main.py` | FastAPI app (`/health` reporting Gemini/Postgres/Redis, `/api/parse-resume?verify_with_gemini=...`, `/api/verify-parse`, `/api/analyze-jd`, `/api/match-profile-jd`, `/api/tailor-resume`, `/api/profiles*`, `/api/applications*`). | Complete. |
+| `backend/app/models.py` | Pydantic models including `CandidateProfile`, `ParseResumeResponse`, `ParseVerificationMeta`, `VerifyParseRequest`, `VerifyParseResponse`, `JDAnalysisResponse`, `MatchGapReport`, `TailorResumeResponse`, `SavedProfileRecord`, `SavedApplicationRecord`. | Complete. |
+| `backend/app/gemini_parse_verifier.py` | `GeminiParseVerifier` (`gemini-3.5-flash-lite`, `temperature=0.0`, Redis cache `zume:parse_verify:`) auditing local parser output against `raw_text`, auto-correcting defects, and reverting ungrounded contact fields. | Complete. |
 | `backend/app/storage.py` | `RedisTailorCache` (persistent Redis + in-memory fallback) and `PostgresStore` (auto-migrating `saved_profiles` & `tailored_applications` JSONB tables). | Complete (Phase 5). |
 | `backend/app/resume_parser.py` | Local multi-format parser (`PDF`, `DOCX` paragraphs+tables, `TXT`) supporting Unicode bullets (`●`), em-dash dates, `Location:`/`Portfolio:` labels, parenthesized skills, project URLs/subtitles, and bulleted education. | Complete (Phase 1 + Overhaul). |
 | `backend/app/jd_analyzer.py` | Local JD analyzer (`0` Gemini calls) with 100+ skill/alias taxonomy, section splitting (`required`/`preferred`/`responsibilities`), years & degree extraction. | Complete (Phase 2). |
@@ -74,7 +76,8 @@ flowchart TD
 | `frontend/lib/api.ts` | Typed FastAPI client (`checkHealth`, `parseResumeFile`, `analyzeJD`, `matchProfileToJD`, `tailorResume`). | Complete (Phase 3). |
 | `frontend/components/studio/studio-workspace.tsx` | Main Split-Studio shell with `localStorage` (`zume-studio-v2`) persistence, live API/DB/Redis health badge, History library trigger, template switcher, `Std`/`Compact` density toggle, `Original`/`Tailored` preview toggle, and smart-filename `window.print()` PDF export. | Complete (Phase 5). |
 | `frontend/components/studio/history-drawer.tsx` | Editorial Saved Library dialog backed by PostgreSQL (`/api/profiles`, `/api/applications`) for saving/loading base profiles and tailored job applications. | Complete (Phase 5). |
-| `frontend/components/studio/profile-step.tsx` | Step `01` — local `.pdf`/`.docx`/`.txt` uploader (`0` AI calls), raw-text inspector, and strictly controlled editors for all profile sections. | Complete (Phase 3). |
+| `frontend/next.config.ts` | Configures `output: "standalone"` for slim Docker production images. | Complete. |
+| `frontend/components/studio/profile-step.tsx` | Step `01` — local `.pdf`/`.docx`/`.txt` uploader with optional Gemini verification & auto-correction toggle + status badge + raw-text inspector + controlled editors. | Complete. |
 | `frontend/components/studio/jd-gap-step.tsx` | Step `02` — live debounced local Match & Gap Dossier (`0` AI calls), honest missing-skill gaps with opt-in `+ I have this`, ATS checks, and single-call Gemini trigger. | Complete (Phase 3). |
 | `frontend/components/studio/tailor-review-step.tsx` | Step `03` — grounding verification banner, Before/After score delta, `Save to History` button, transparent change rationale cards, inline copy refinement, and adopt-into-profile button. | Complete (Phase 5). |
 | `frontend/components/studio/resume-sheet.tsx` | Pure structured US-Letter paper renderer supporting `editorial`, `executive`, and `minimal` ATS-clean templates, `standard`/`compact` density, and clickable PDF hyperlinks. | Complete (Phase 4). |

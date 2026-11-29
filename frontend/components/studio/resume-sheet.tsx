@@ -307,7 +307,21 @@ export function ResumeSheet({
               <ul className="space-y-1 text-[#2D2A26]">
                 {profile.certifications.map((cert, idx) => (
                   <li key={`${cert.name}-${idx}`}>
-                    <span className="font-medium text-[#1A1916]">{cert.name}</span>
+                    {cert.url?.trim() ? (
+                      <a
+                        href={toHref(cert.url)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-[#1A1916] hover:text-[#1E4D3B] hover:underline"
+                      >
+                        {cert.name}
+                        <span className="no-print ml-1 text-[10px] text-[#1E4D3B]">
+                          ↗
+                        </span>
+                      </a>
+                    ) : (
+                      <span className="font-medium text-[#1A1916]">{cert.name}</span>
+                    )}
                     {(cert.issuer || cert.date) && (
                       <span className="text-[#645E55]">
                         {" "}

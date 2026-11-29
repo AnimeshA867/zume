@@ -246,7 +246,7 @@ export function ProfileStep({
   };
 
   const addCertification = () => {
-    const next: CertificationEntry = { name: "", issuer: "", date: "" };
+    const next: CertificationEntry = { name: "", issuer: "", date: "", url: "" };
     onChange({ ...profile, certifications: [...profile.certifications, next] });
   };
 
@@ -939,59 +939,81 @@ export function ProfileStep({
         {profile.certifications.length > 0 && (
           <div className="mt-3 space-y-2.5">
             {profile.certifications.map((cert, idx) => (
-              <div key={idx} className="grid gap-2 sm:grid-cols-[1fr_1fr_96px_32px]">
+              <div
+                key={idx}
+                className="rounded-md border border-[#E5E0D6] bg-[#FAF8F4] p-3 space-y-2"
+              >
+                <div className="grid gap-2 sm:grid-cols-[1fr_1fr_96px_32px]">
+                  <Input
+                    className="bg-white"
+                    value={cert.name}
+                    onChange={(e) =>
+                      onChange({
+                        ...profile,
+                        certifications: profile.certifications.map((c, i) =>
+                          i === idx ? { ...c, name: e.target.value } : c
+                        ),
+                      })
+                    }
+                    placeholder="Certification name"
+                  />
+                  <Input
+                    className="bg-white"
+                    value={cert.issuer}
+                    onChange={(e) =>
+                      onChange({
+                        ...profile,
+                        certifications: profile.certifications.map((c, i) =>
+                          i === idx ? { ...c, issuer: e.target.value } : c
+                        ),
+                      })
+                    }
+                    placeholder="Issuer"
+                  />
+                  <Input
+                    className="bg-white"
+                    value={cert.date}
+                    onChange={(e) =>
+                      onChange({
+                        ...profile,
+                        certifications: profile.certifications.map((c, i) =>
+                          i === idx ? { ...c, date: e.target.value } : c
+                        ),
+                      })
+                    }
+                    placeholder="Year"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-9 w-8 p-0 text-[#645E55] hover:text-destructive"
+                    onClick={() =>
+                      onChange({
+                        ...profile,
+                        certifications: profile.certifications.filter(
+                          (_, i) => i !== idx
+                        ),
+                      })
+                    }
+                    aria-label="Remove certification"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
                 <Input
-                  value={cert.name}
+                  className="bg-white text-xs"
+                  value={cert.url || ""}
                   onChange={(e) =>
                     onChange({
                       ...profile,
                       certifications: profile.certifications.map((c, i) =>
-                        i === idx ? { ...c, name: e.target.value } : c
+                        i === idx ? { ...c, url: e.target.value } : c
                       ),
                     })
                   }
-                  placeholder="Certification name"
+                  placeholder="Credential / verification URL (optional, e.g. https://credly.com/badges/...)"
                 />
-                <Input
-                  value={cert.issuer}
-                  onChange={(e) =>
-                    onChange({
-                      ...profile,
-                      certifications: profile.certifications.map((c, i) =>
-                        i === idx ? { ...c, issuer: e.target.value } : c
-                      ),
-                    })
-                  }
-                  placeholder="Issuer"
-                />
-                <Input
-                  value={cert.date}
-                  onChange={(e) =>
-                    onChange({
-                      ...profile,
-                      certifications: profile.certifications.map((c, i) =>
-                        i === idx ? { ...c, date: e.target.value } : c
-                      ),
-                    })
-                  }
-                  placeholder="Year"
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-9 w-8 p-0 text-[#645E55] hover:text-destructive"
-                  onClick={() =>
-                    onChange({
-                      ...profile,
-                      certifications: profile.certifications.filter(
-                        (_, i) => i !== idx
-                      ),
-                    })
-                  }
-                >
-                  <X className="h-3.5 w-3.5" />
-                </Button>
               </div>
             ))}
           </div>

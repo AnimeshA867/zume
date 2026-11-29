@@ -107,6 +107,7 @@ class CertificationEntry(BaseModel):
     name: str = ""
     issuer: str = ""
     date: str = ""
+    url: str = ""
 
 
 class CustomSection(BaseModel):
