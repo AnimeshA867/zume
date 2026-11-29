@@ -1,25 +1,61 @@
-from fastapi import FastAPI, UploadFile, File
-from models import MsgPayload, ResumeInfo, JobDescriptionAnalysis
-import spacy
-from pdfminer.high_level import extract_text
+from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from models import (
+    MsgPayload,
+    ResumeInfo,
+    JobDescriptionAnalysis,
+    ResumeAnalysisResult,
+    WorkExperience,
+    Education,
+)
+from resume_parser import ResumeParser
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+import json
+from typing import List, Dict, Any
+import logging
+import re
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# Load environment variables from backend/.env
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 app = FastAPI()
+
+# Configure CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Allows all origins
+    allow_credentials=True,
+    allow_methods=["*"],  # Allows all methods
+    allow_headers=["*"],  # Allows all headers
+)
+
 messages_list: dict[int, MsgPayload] = {}
 
-nlp = spacy.load("en_core_web_sm")
+# Initialize resume parser
+resume_parser = ResumeParser()
 
 @app.get("/")
 def root() -> dict[str, str]:
-    return {"message": "Hello"}
+    return {"message": "Resume Analysis API"}
 
 
-# About page route
+@app.get("/health")
+def health() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "gemini_configured": bool(os.getenv("GEMINI_API_KEY")),
+    }
+
 @app.get("/about")
 def about() -> dict[str, str]:
-    return {"message": "This is the about page."}
+    return {"message": "This API extracts key information from resumes and provides job description analysis."}
 
-
-# Route to add a message
 @app.post("/messages/{msg_name}/")
 def add_msg(msg_name: str) -> dict[str, MsgPayload]:
     # Generate an ID for the item based on the highest ID in the messages_list
@@ -28,44 +64,354 @@ def add_msg(msg_name: str) -> dict[str, MsgPayload]:
 
     return {"message": messages_list[msg_id]}
 
-
-# Route to list all messages
 @app.get("/messages")
 def message_items() -> dict[str, dict[int, MsgPayload]]:
     return {"messages:": messages_list}
 
-
 @app.post("/extract_resume")
-async def extract_resume(file: UploadFile = File(...)) -> ResumeInfo:
-    text = extract_text(file.file)
-    doc = nlp(text)
+async def extract_resume(file: UploadFile = File(...)) -> ResumeAnalysisResult:
+    """Extract information from uploaded resume using Python NLP libraries"""
+    file_path = None
+    try:
+        # Validate file type
+        if not file.filename.lower().endswith('.pdf'):
+            raise HTTPException(status_code=400, detail="Currently only PDF files are supported")
+        
+        # Save the uploaded file temporarily
+        content = await file.read()
+        file_path = os.path.join(os.getcwd(), f"temp_{file.filename}")
+        with open(file_path, "wb") as temp_file:
+            temp_file.write(content)
+        
+        logger.info(f"Processing resume file: {file.filename}")
+        
+        # Parse the resume using our Python-based parser
+        resume_info = resume_parser.parse_resume(file_path)
+        
+        # Calculate confidence score based on extracted information
+        confidence_score = calculate_confidence_score(resume_info)
+        
+        return ResumeAnalysisResult(
+            extracted_info=resume_info,
+            confidence_score=confidence_score,
+            processing_errors=[]
+        )
+        
+    except Exception as e:
+        logger.error(f"Error processing resume: {str(e)}")
+        return ResumeAnalysisResult(
+            extracted_info=ResumeInfo(
+                name="",
+                contact_info={},
+                work_experience=[],
+                education=[],
+                skills=[],
+                languages=[],
+                certifications=[],
+                sections=[]
+            ),
+            confidence_score=0.0,
+            processing_errors=[f"Error processing file: {str(e)}"]
+        )
+    finally:
+        # Clean up the temporary file
+        if file_path and os.path.exists(file_path):
+            try:
+                os.remove(file_path)
+                logger.info(f"Cleaned up temporary file: {file_path}")
+            except Exception as e:
+                logger.warning(f"Failed to clean up temporary file: {str(e)}")
 
-    name = None
-    contact_info = None
-    work_experience = []
-    education = []
-
-    for ent in doc.ents:
-        if ent.label_ == "PERSON" and not name:
-            name = ent.text
-        elif ent.label_ in ["EMAIL", "PHONE"]:
-            contact_info = ent.text
-        elif ent.label_ == "ORG":
-            work_experience.append(ent.text)
-        elif ent.label_ == "EDUCATION":
-            education.append(ent.text)
-
-    return ResumeInfo(
-        name=name,
-        contact_info=contact_info,
-        work_experience=work_experience,
-        education=education
-    )
-
+def calculate_confidence_score(resume_info: ResumeInfo) -> float:
+    """Calculate confidence score based on extracted information completeness"""
+    score = 0.0
+    max_score = 100.0
+    
+    # Name (20 points)
+    if resume_info.name.strip():
+        score += 20
+    
+    # Contact info (20 points)
+    contact_fields = [resume_info.contact_info.email, resume_info.contact_info.phone]
+    filled_contact = sum(1 for field in contact_fields if field and field.strip())
+    score += (filled_contact / len(contact_fields)) * 20
+    
+    # Work experience (25 points)
+    if resume_info.work_experience:
+        score += 25
+    
+    # Education (15 points)
+    if resume_info.education:
+        score += 15
+    
+    # Skills (10 points)
+    if resume_info.skills:
+        score += 10
+    
+    # Sections identified (10 points)
+    if len(resume_info.sections) >= 3:
+        score += 10
+    elif len(resume_info.sections) >= 1:
+        score += 5
+    
+    return min(score, max_score)
 
 @app.post("/analyze_job_description")
 async def analyze_job_description(job_description: str) -> JobDescriptionAnalysis:
-    doc = nlp(job_description)
-    skills = [ent.text for ent in doc.ents if ent.label_ == "SKILL"]
+    """Analyze job description using Python NLP libraries"""
+    try:
+        # Extract skills and qualifications using pattern matching
+        skills = extract_skills_from_job_description(job_description)
+        qualifications = extract_qualifications_from_job_description(job_description)
+        
+        return JobDescriptionAnalysis(
+            skills=skills,
+            qualifications=qualifications
+        )
+    
+    except Exception as e:
+        logger.error(f"Error analyzing job description: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Error analyzing job description: {str(e)}")
 
-    return JobDescriptionAnalysis(skills=skills)
+def extract_skills_from_job_description(text: str) -> List[str]:
+    """Extract technical skills from job description using pattern matching"""
+    skills = []
+    
+    # Common technical skills patterns
+    skill_patterns = [
+        r'\b(python|java|javascript|react|angular|vue|node\.js|typescript|c\+\+|c#|php|ruby|go|rust|swift|kotlin)\b',
+        r'\b(html|css|sass|scss|bootstrap|tailwind)\b',
+        r'\b(mysql|postgresql|mongodb|redis|elasticsearch|oracle|sqlite)\b',
+        r'\b(aws|azure|gcp|docker|kubernetes|jenkins|git|github|gitlab)\b',
+        r'\b(machine learning|ai|artificial intelligence|deep learning|nlp|data science)\b',
+        r'\b(rest|api|graphql|microservices|devops|ci/cd)\b',
+        r'\b(linux|unix|windows|macos|bash|shell scripting)\b'
+    ]
+    
+    text_lower = text.lower()
+    for pattern in skill_patterns:
+        matches = re.findall(pattern, text_lower, re.IGNORECASE)
+        skills.extend(matches)
+    
+    # Look for skills in requirement sections
+    requirement_sections = re.split(r'\n\s*(?:requirements?|qualifications?|skills?)\s*:?\s*\n', text, flags=re.IGNORECASE)
+    if len(requirement_sections) > 1:
+        for section in requirement_sections[1:]:
+            lines = section.split('\n')[:10]  # First 10 lines of requirements
+            for line in lines:
+                line = line.strip()
+                if line.startswith(('•', '-', '*', '◦')):
+                    # Extract potential skills from bullet points
+                    for pattern in skill_patterns:
+                        matches = re.findall(pattern, line, re.IGNORECASE)
+                        skills.extend(matches)
+    
+    # Remove duplicates and return
+    return list(set(skills))
+
+def extract_qualifications_from_job_description(text: str) -> List[str]:
+    """Extract qualifications and requirements from job description"""
+    qualifications = []
+    
+    # Experience patterns
+    experience_patterns = [
+        r'(\d+\+?\s*years?\s*(?:of\s*)?experience)',
+        r'(bachelor\'?s?\s*degree|master\'?s?\s*degree|phd|doctorate)',
+        r'(experience\s+(?:with|in)\s+[^.\n]+)',
+        r'(proven\s+track\s+record\s+[^.\n]+)',
+        r'(strong\s+(?:knowledge|understanding)\s+of\s+[^.\n]+)'
+    ]
+    
+    for pattern in experience_patterns:
+        matches = re.findall(pattern, text, re.IGNORECASE)
+        qualifications.extend(matches)
+    
+    # Extract from requirements sections
+    requirement_sections = re.split(r'\n\s*(?:requirements?|qualifications?|must\s+have)\s*:?\s*\n', text, flags=re.IGNORECASE)
+    if len(requirement_sections) > 1:
+        for section in requirement_sections[1:]:
+            lines = section.split('\n')[:15]  # First 15 lines of requirements
+            for line in lines:
+                line = line.strip()
+                if line.startswith(('•', '-', '*', '◦')) and len(line) > 10:
+                    qualifications.append(line.lstrip('•-*◦ '))
+    
+    return qualifications[:10]  # Return top 10 qualifications
+
+@app.post("/match_resume_job")
+async def match_resume_job(resume_info: ResumeInfo, job_description: str) -> Dict[str, Any]:
+    """Match resume with job description using Python-based analysis"""
+    try:
+        # Extract job requirements
+        job_analysis = await analyze_job_description(job_description)
+        
+        # Extract resume skills
+        resume_skills = [skill.lower() for skill in resume_info.skills]
+        job_skills = [skill.lower() for skill in job_analysis.skills]
+        
+        # Calculate skill matching
+        matching_skills = list(set(resume_skills) & set(job_skills))
+        missing_skills = list(set(job_skills) - set(resume_skills))
+        
+        # Calculate experience matching score
+        experience_score = calculate_experience_score(resume_info.work_experience, job_analysis.qualifications)
+        
+        # Calculate education matching score
+        education_score = calculate_education_score(resume_info.education, job_analysis.qualifications)
+        
+        # Calculate overall matching score
+        skill_match_ratio = len(matching_skills) / len(job_skills) if job_skills else 0
+        overall_score = (skill_match_ratio * 50) + (experience_score * 30) + (education_score * 20)
+        overall_score = min(100, max(0, overall_score))
+        
+        # Generate recommendations
+        recommendations = generate_recommendations(missing_skills, resume_info, job_analysis)
+        
+        return {
+            "matching_score": round(overall_score, 2),
+            "matching_skills": matching_skills,
+            "missing_skills": missing_skills,
+            "experience_score": round(experience_score, 2),
+            "education_score": round(education_score, 2),
+            "recommendations": recommendations,
+            "summary": f"The candidate matches {len(matching_skills)}/{len(job_skills)} required technical skills."
+        }
+    
+    except Exception as e:
+        logger.error(f"Error matching resume to job: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Error matching resume to job: {str(e)}")
+
+def calculate_experience_score(work_experience: List[WorkExperience], qualifications: List[str]) -> float:
+    """Calculate experience matching score"""
+    if not work_experience:
+        return 0.0
+    
+    score = 50.0  # Base score for having work experience
+    
+    # Check for relevant experience years
+    total_years = 0
+    for exp in work_experience:
+        years = extract_years_from_duration(exp.duration)
+        total_years += years
+    
+    # Look for experience requirements in qualifications
+    required_years = 0
+    for qual in qualifications:
+        year_match = re.search(r'(\d+)\+?\s*years?', qual, re.IGNORECASE)
+        if year_match:
+            required_years = max(required_years, int(year_match.group(1)))
+    
+    if required_years > 0:
+        experience_ratio = min(total_years / required_years, 1.0)
+        score += experience_ratio * 50
+    else:
+        # If no specific years mentioned, give points for having experience
+        score += min(total_years * 10, 50)
+    
+    return min(score, 100.0)
+
+def calculate_education_score(education: List[Education], qualifications: List[str]) -> float:
+    """Calculate education matching score"""
+    if not education:
+        return 0.0
+    
+    score = 30.0  # Base score for having education
+    
+    # Check for degree requirements
+    for qual in qualifications:
+        qual_lower = qual.lower()
+        for edu in education:
+            edu_degree_lower = edu.degree.lower()
+            if any(degree in qual_lower for degree in ['bachelor', 'master', 'phd', 'doctorate']):
+                if any(degree in edu_degree_lower for degree in ['bachelor', 'master', 'phd', 'doctorate']):
+                    score += 70
+                    break
+    
+    return min(score, 100.0)
+
+def extract_years_from_duration(duration: str) -> int:
+    """Extract years of experience from duration string"""
+    if not duration:
+        return 0
+    
+    # Look for year patterns
+    year_patterns = [
+        r'(\d+)\s*years?',
+        r'(\d{4})\s*-\s*(\d{4})',
+        r'(\d{4})\s*-\s*present'
+    ]
+    
+    for pattern in year_patterns:
+        match = re.search(pattern, duration, re.IGNORECASE)
+        if match:
+            if len(match.groups()) == 1:
+                return int(match.group(1))
+            elif len(match.groups()) == 2:
+                start_year = int(match.group(1))
+                end_year = int(match.group(2)) if match.group(2).isdigit() else 2024
+                return max(0, end_year - start_year)
+    
+    return 1  # Default to 1 year if duration exists but can't parse
+
+def generate_recommendations(missing_skills: List[str], resume_info: ResumeInfo, job_analysis: JobDescriptionAnalysis) -> List[str]:
+    """Generate recommendations for the candidate"""
+    recommendations = []
+    
+    if missing_skills:
+        recommendations.append(f"Consider learning these missing technical skills: {', '.join(missing_skills[:5])}")
+    
+    if not resume_info.certifications:
+        recommendations.append("Consider obtaining relevant certifications to strengthen your profile")
+    
+    if len(resume_info.work_experience) < 2:
+        recommendations.append("Gain more relevant work experience in the field")
+    
+    if not resume_info.summary:
+        recommendations.append("Add a professional summary to highlight your key strengths")
+    
+    if len(resume_info.skills) < 5:
+        recommendations.append("Expand your technical skills section to include more relevant technologies")
+    
+    return recommendations[:5]  # Return top 5 recommendations
+
+@app.get("/resume_sections/{resume_id}")
+async def get_resume_sections(resume_id: str) -> Dict[str, Any]:
+    """Get detailed section breakdown of a parsed resume"""
+    # This would typically fetch from a database
+    # For now, return a sample response
+    return {
+        "message": "Resume sections endpoint - would fetch detailed sections from database",
+        "resume_id": resume_id
+    }
+
+@app.post("/validate_resume")
+async def validate_resume(file: UploadFile = File(...)) -> Dict[str, Any]:
+    """Validate resume format and provide feedback"""
+    try:
+        if not file.filename.lower().endswith('.pdf'):
+            return {
+                "valid": False,
+                "errors": ["Only PDF files are supported"],
+                "suggestions": ["Please convert your resume to PDF format"]
+            }
+        
+        content = await file.read()
+        if len(content) > 10 * 1024 * 1024:  # 10MB limit
+            return {
+                "valid": False,
+                "errors": ["File size too large (max 10MB)"],
+                "suggestions": ["Please reduce the file size or compress the PDF"]
+            }
+        
+        return {
+            "valid": True,
+            "errors": [],
+            "suggestions": []
+        }
+    
+    except Exception as e:
+        return {
+            "valid": False,
+            "errors": [f"Error validating file: {str(e)}"],
+            "suggestions": ["Please try uploading a different file"]
+        }
