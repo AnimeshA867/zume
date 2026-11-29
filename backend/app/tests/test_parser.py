@@ -345,3 +345,153 @@ def test_legacy_extract_resume_still_works(client):
     assert data["extracted_info"]["name"] == "Sam Rivera"
     assert data["extracted_info"]["contact_info"]["email"] == "sam@example.com"
     assert "Python" in data["extracted_info"]["skills"]
+
+
+REAL_WORLD_TWO_PAGE_RESUME = """Animesh Acharya
+DevOps Engineer | Location: Godawari-4, Lalitpur, Nepal | Phone: +977-9763625824, +977-9863030335 |
+Email: animeshacharya867@gmail.com
+Portfolio: animeshacharya.com.np | GitHub: github.com/AnimeshA867
+Profile
+Driven and highly adaptable AWS Certified Solution Architect actively transitioning into a DevOps
+specialization. Proven expertise in infrastructure automation, focusing on containerization with Docker and
+leveraging AWS for cloud deployments.
+Technical Skills
+● DevOps & Cloud: AWS, Docker, GitHub Actions (CI/CD), Ansible, Terraform, Kubernetes
+● System & Version Control: Linux (Shell Scripting, System Administration), Git/GitHub, Vercel
+● Observability & Monitoring: Grafana, Loki, Prometheus
+● Coding Languages: Bash, Python, JavaScript, TypeScript
+Certifications
+● AWS Certified Solutions Architect - Associate (SAA-C03)
+● A rigorous certification validating expertise in designing distributed systems on AWS, requiring deep
+technical knowledge and scenario-based critical thinking.
+● LFS101: Introduction to Linux
+● LFS158: Introduction to Kubernetes
+Employment History
+Software Engineer | EqualByte Pvt. Ltd., Greater Lucknow (Contract-Remote)
+Dec 2025 — March 2026
+● Deliver performance-focused features, bug fixes, and technical documentation according to
+sprint plans, ensuring clean, tested code and timely version control commits.
+● Collaborate in daily stand-ups, agile ceremonies, and peer code reviews while maintaining
+real-time task updates in the project tracker.
+Full Stack Developer | Raju BPO Solutions, Lalitpur
+Sept 2025 — Nov 2025
+● Develop and sustain dynamic, performance-focused web architectures utilizing bespoke
+themes and modern frontend frameworks.
+● Integrate CRM and automation solutions, including GoHighLevel, to streamline business
+workflows and improve data processing efficiency.
+Front End Developer | Dasra Pvt. Ltd., Lalitpur
+Feb 2024 — Dec 2024
+● Architect intuitive user interfaces adhering to industry UI/UX standards to significantly improve
+user engagement.
+Key Projects
+ARN Cost Explorer| Multi-Tenant Cross-Account AWS Cost Auditor
+● Github URL: https://github.com/AnimeshA867/ARN_Cost_Explorer
+● Engineered a secure multi-tenant cloud cost auditing platform using FastAPI, Next.js, and
+boto3 to track spending breakdowns across external AWS accounts.
+● Containerized both frontend and backend services using multi-stage Docker builds to
+optimize production image sizes and enforce non-root execution.
+Krypt | Daily Diary Application
+● Github URL: https://github.com/AnimeshA867/daily_diary-micro-serviced
+● A diary application built in microservice architecture, orchestrated using K8s.
+PyCloud-Guard | Cloud Infrastructure Security & Compliance Auditor
+● Github URL: https://github.com/AnimeshA867/pycloud-guard
+● Built an automated Python auditing engine using boto3 to continuously inspect AWS IAM,
+EC2, and S3 resources for security non-compliance and exposed vulnerabilities.
+Education
+● B.Sc. in Computer Science & IT | Vedas College, Jawakhel (2022 — 2026).
+● High School Diploma | St. Xavier's School, Godawari (2019 — 2021).
+Languages
+● English: Advanced (Excellent written and verbal communication).
+● Nepali: Fluent.
+● Hindi: Intermediate."""
+
+
+def test_parse_real_world_two_page_resume(client):
+    parser = ResumeParser()
+    res = parser.parse_text(REAL_WORLD_TWO_PAGE_RESUME, source_format="pdf")
+    p = res.profile
+
+    # Header & contact accuracy
+    assert p.personal.name == "Animesh Acharya"
+    assert p.personal.headline == "DevOps Engineer"
+    assert p.personal.location == "Godawari-4, Lalitpur, Nepal"
+    assert p.personal.email == "animeshacharya867@gmail.com"
+    assert "976" in p.personal.phone
+    assert p.personal.website == "animeshacharya.com.np"
+    assert p.personal.github == "github.com/AnimeshA867"
+
+    # Categorized skills preserve parenthesized groupings and strip category labels & bullets
+    assert "AWS" in p.skills
+    assert "GitHub Actions (CI/CD)" in p.skills
+    assert "Linux (Shell Scripting, System Administration)" in p.skills
+    assert "Prometheus" in p.skills
+    assert all("●" not in s for s in p.skills)
+
+    # Experience: exactly 3 roles, no fake date-range or bullet jobs
+    assert len(p.experience) == 3
+    assert p.experience[0].position == "Software Engineer"
+    assert p.experience[0].company == "EqualByte Pvt. Ltd."
+    assert p.experience[0].location == "Greater Lucknow (Contract-Remote)"
+    assert p.experience[0].duration == "Dec 2025 — March 2026"
+    assert len(p.experience[0].bullets) == 2
+    assert "sprint plans" in p.experience[0].bullets[0]
+
+    assert p.experience[1].position == "Full Stack Developer"
+    assert p.experience[1].company == "Raju BPO Solutions"
+    assert p.experience[1].location == "Lalitpur"
+    assert p.experience[1].duration == "Sept 2025 — Nov 2025"
+
+    assert p.experience[2].position == "Front End Developer"
+    assert p.experience[2].company == "Dasra Pvt. Ltd."
+    assert p.experience[2].location == "Lalitpur"
+    assert p.experience[2].duration == "Feb 2024 — Dec 2024"
+
+    # Projects: exactly 3 projects with extracted URLs, subtitles, and wrapped bullets
+    assert len(p.projects) == 3
+    assert p.projects[0].name == "ARN Cost Explorer"
+    assert p.projects[0].role == "Multi-Tenant Cross-Account AWS Cost Auditor"
+    assert p.projects[0].url == "https://github.com/AnimeshA867/ARN_Cost_Explorer"
+    assert len(p.projects[0].bullets) == 2
+    assert "boto3 to track spending" in p.projects[0].bullets[0]
+    assert p.projects[1].name == "Krypt"
+    assert p.projects[1].url == "https://github.com/AnimeshA867/daily_diary-micro-serviced"
+    assert p.projects[2].name == "PyCloud-Guard"
+    assert p.projects[2].url == "https://github.com/AnimeshA867/pycloud-guard"
+
+    # Education: 2 entries, clean degree/field/institution/duration
+    assert len(p.education) == 2
+    assert p.education[0].degree == "B.Sc."
+    assert p.education[0].field == "Computer Science & IT"
+    assert p.education[0].institution == "Vedas College, Jawakhel"
+    assert p.education[0].duration == "2022 — 2026"
+    assert p.education[1].degree == "High School Diploma"
+    assert p.education[1].institution == "St. Xavier's School, Godawari"
+    assert p.education[1].duration == "2019 — 2021"
+
+    # Certifications & Languages: no unicode bullets, wrapped lines joined
+    assert len(p.certifications) == 4
+    assert all("●" not in c.name for c in p.certifications)
+    assert "technical knowledge and scenario-based critical thinking." in p.certifications[1].name
+    assert p.languages == [
+        "English: Advanced (Excellent written and verbal communication)",
+        "Nepali: Fluent",
+        "Hindi: Intermediate",
+    ]
+
+    # Also verify via real PDF upload to /api/parse-resume (ASCII-safe subset in Helvetica)
+    pdf_lines = [
+        line.replace("● ", "- ").replace("—", "-")
+        for line in REAL_WORLD_TWO_PAGE_RESUME.splitlines()
+    ]
+    pdf_bytes = build_pdf_bytes(pdf_lines)
+    api_resp = client.post(
+        "/api/parse-resume",
+        files={"file": ("animesh_resume.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert api_resp.status_code == 200
+    api_p = api_resp.json()["profile"]
+    assert api_p["personal"]["name"] == "Animesh Acharya"
+    assert len(api_p["experience"]) == 3
+    assert len(api_p["projects"]) == 3
+    assert len(api_p["education"]) == 2
+

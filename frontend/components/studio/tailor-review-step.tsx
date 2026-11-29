@@ -4,6 +4,7 @@ import React from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  BookmarkPlus,
   Check,
   Loader2,
   RefreshCw,
@@ -16,18 +17,22 @@ import type { CandidateProfile, TailorResumeResponse } from "@/lib/types";
 interface TailorReviewStepProps {
   tailorResult: TailorResumeResponse | null;
   isTailoring: boolean;
+  isSavingApplication?: boolean;
   onUpdateTailoredProfile: (next: CandidateProfile) => void;
   onRetailorFresh: () => void;
   onAdoptIntoProfile: () => void;
+  onSaveApplication: () => void;
   onGoToJDStep: () => void;
 }
 
 export function TailorReviewStep({
   tailorResult,
   isTailoring,
+  isSavingApplication = false,
   onUpdateTailoredProfile,
   onRetailorFresh,
   onAdoptIntoProfile,
+  onSaveApplication,
   onGoToJDStep,
 }: TailorReviewStepProps) {
   if (!tailorResult) {
@@ -144,15 +149,31 @@ export function TailorReviewStep({
             </div>
           </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onAdoptIntoProfile}
-          >
-            <Check className="mr-1.5 h-3.5 w-3.5 text-[#1E4D3B]" />
-            Adopt Tailored Text into Base Profile
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isSavingApplication}
+              onClick={onSaveApplication}
+            >
+              {isSavingApplication ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <BookmarkPlus className="mr-1.5 h-3.5 w-3.5 text-[#1E4D3B]" />
+              )}
+              Save to History
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onAdoptIntoProfile}
+            >
+              <Check className="mr-1.5 h-3.5 w-3.5 text-[#1E4D3B]" />
+              Adopt Tailored Text into Base Profile
+            </Button>
+          </div>
         </div>
 
         {after_match.missing_required_skills.length > 0 && (

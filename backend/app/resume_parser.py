@@ -30,22 +30,23 @@ from models import (
 
 logger = logging.getLogger(__name__)
 
-BULLET_PREFIX_RE = re.compile(r"^\s*(?:[•\-\*○◦▪‣–—>]+)\s+")
+# Support ASCII and Unicode bullet glyphs emitted by Word, Google Docs, and LaTeX PDFs.
+BULLET_PREFIX_RE = re.compile(
+    r"^\s*(?:[\u2022\u25cf\u25cb\u25e6\u25aa\u25a0\u25c6\u2756\u2023\u2219\u27a2\u27a4\-\*–—>]+)\s+"
+)
+ANY_LEADING_BULLET_RE = re.compile(
+    r"^\s*[\u2022\u25cf\u25cb\u25e6\u25aa\u25a0\u25c6\u2756\u2023\u2219\u27a2\u27a4]+"
+)
+
+_MONTH_PATTERN = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+)
+_DATE_POINT = rf"(?:{_MONTH_PATTERN}\s+\d{{4}}|\d{{1,2}}/\d{{4}}|(?:19|20)\d{{2}})"
+_END_DATE_POINT = rf"(?:{_DATE_POINT}|present|current|now)"
+
 DATE_RANGE_RE = re.compile(
-    r"(?:"
-    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
-    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
-    r"\s+\d{4}|"
-    r"\d{1,2}/\d{4}|"
-    r"(?:19|20)\d{2}"
-    r")\s*(?:[-–—to]+)\s*(?:"
-    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
-    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
-    r"\s+\d{4}|"
-    r"\d{1,2}/\d{4}|"
-    r"(?:19|20)\d{2}|"
-    r"present|current|now"
-    r")",
+    rf"{_DATE_POINT}\s*(?:[-–—]|to)\s*{_END_DATE_POINT}",
     re.IGNORECASE,
 )
 SINGLE_YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
@@ -160,6 +161,9 @@ COMPANY_KEYWORDS = (
     "llc",
     "corp",
     "ltd",
+    "pvt",
+    "private",
+    "limited",
     "technologies",
     "technology",
     "systems",
@@ -171,6 +175,7 @@ COMPANY_KEYWORDS = (
     "partners",
     "co.",
     "startup",
+    "bpo",
 )
 
 DEGREE_KEYWORDS = (
@@ -181,6 +186,7 @@ DEGREE_KEYWORDS = (
     "doctorate",
     "associate",
     "diploma",
+    "high school",
     "b.s.",
     "b.s",
     "bs ",
@@ -211,12 +217,80 @@ INSTITUTION_KEYWORDS = (
     "polytechnic",
 )
 
+# Match any short skill category label like "DevOps & Cloud:" or "System & Version Control:"
 SKILL_CATEGORY_PREFIX_RE = re.compile(
-    r"^(?:technical\s+skills|programming\s+languages|languages|frameworks(?:\s*&\s*libraries)?|"
-    r"libraries|databases|tools(?:\s*&\s*platforms)?|cloud(?:\s*&\s*devops)?|devops|soft\s+skills|"
-    r"platforms|technologies|other)\s*:\s*",
-    re.IGNORECASE,
+    r"^[A-Za-z][A-Za-z0-9 &/\-]{1,40}:\s*"
 )
+
+
+def _strip_bullet(line: str) -> str:
+    stripped = BULLET_PREFIX_RE.sub("", line.strip())
+    stripped = ANY_LEADING_BULLET_RE.sub("", stripped)
+    return stripped.strip()
+
+
+def _is_bullet(line: str) -> bool:
+    s = line.strip()
+    return bool(BULLET_PREFIX_RE.match(s) or ANY_LEADING_BULLET_RE.match(s))
+
+
+def _split_outside_parens(text: str, seps: str = ",;|•\t") -> List[str]:
+    """Split text on separator chars only when parenthesis depth is zero."""
+    parts: List[str] = []
+    buf: List[str] = []
+    depth = 0
+    for ch in text:
+        if ch in "([":
+            depth += 1
+            buf.append(ch)
+        elif ch in ")]":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+        elif depth == 0 and ch in seps:
+            token = "".join(buf).strip()
+            if token:
+                parts.append(token)
+            buf = []
+        else:
+            buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _split_pipe_outside_parens(text: str) -> List[str]:
+    """Split header lines on |, •, or standalone — outside parentheses."""
+    parts: List[str] = []
+    buf: List[str] = []
+    depth = 0
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch in "([":
+            depth += 1
+            buf.append(ch)
+        elif ch in ")]":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+        elif depth == 0 and ch in ("|", "•", "—"):
+            seg = "".join(buf).strip()
+            if seg:
+                parts.append(seg)
+            buf = []
+        elif depth == 0 and text[i : i + 3] == " – ":
+            seg = "".join(buf).strip()
+            if seg:
+                parts.append(seg)
+            buf = []
+            i += 2
+        else:
+            buf.append(ch)
+        i += 1
+    tail = "".join(buf).strip()
+    if tail:
+        parts.append(tail)
+    return parts
 
 
 def _normalize_text(text: str) -> str:
@@ -256,7 +330,7 @@ class ResumeParser:
     Strictly preserves verified candidate facts and never invents missing fields.
     """
 
-    EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+    EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b")
     LINKEDIN_RE = re.compile(
         r"(?:https?://)?(?:www\.)?linkedin\.com/in/([A-Za-z0-9\-_%]+)",
         re.IGNORECASE,
@@ -270,16 +344,13 @@ class ResumeParser:
         re.IGNORECASE,
     )
     LOCATION_RE = re.compile(
-        r"\b([A-Z][A-Za-z.\- ]{1,30},\s*(?:[A-Z]{2}|[A-Z][A-Za-z ]{2,25}))\b"
+        r"\b([A-Z][A-Za-z0-9.\- ]{1,35},\s*(?:[A-Z]{2}|[A-Z][A-Za-z.\- ,]{2,35}))\b"
     )
 
     def extract_text_from_bytes(
         self, content: bytes, filename: str
     ) -> Tuple[str, str, List[str]]:
-        """Extract raw text from PDF, DOCX, or TXT bytes.
-
-        Returns (normalized_text, source_format, warnings).
-        """
+        """Extract raw text from PDF, DOCX, or TXT bytes."""
         if not content:
             raise ValueError("Uploaded file is empty.")
 
@@ -305,7 +376,6 @@ class ResumeParser:
             source_format = "docx"
             doc = docx.Document(io.BytesIO(content))
             chunks: List[str] = []
-            # Iterate body elements in true document order so paragraphs and tables stay ordered.
             for child in doc.element.body.iterchildren():
                 if isinstance(child, CT_P):
                     para = Paragraph(child, doc)
@@ -356,14 +426,12 @@ class ResumeParser:
         stripped = line.strip()
         if not stripped:
             return None
-        if BULLET_PREFIX_RE.match(stripped) or stripped.endswith("."):
+        if _is_bullet(stripped) or stripped.endswith("."):
             return None
         if len(stripped) > 60 and ":" not in stripped:
             return None
 
-        # Check standalone heading (optionally ending with ':')
         candidate = stripped.rstrip(":").strip().lower()
-        # Normalize extra whitespace and decorative dividers around headings
         candidate = re.sub(r"^[\-_=~•|]+\s*|\s*[\-_=~•|]+$", "", candidate).strip()
         candidate = re.sub(r"\s+", " ", candidate)
         if candidate in HEADING_LOOKUP and len(candidate.split()) <= 5:
@@ -372,13 +440,11 @@ class ResumeParser:
                 return None
             return key, title, None
 
-        # Check inline colon heading (e.g., "Skills: Python, FastAPI")
         if ":" in stripped:
             prefix, remainder = stripped.split(":", 1)
             prefix_norm = re.sub(r"\s+", " ", prefix.strip().lower())
             if prefix_norm in HEADING_LOOKUP and len(prefix_norm.split()) <= 4:
                 key, title = HEADING_LOOKUP[prefix_norm]
-                # Inside Skills, "Languages: Python, TypeScript" is a skill category, not spoken languages
                 if current_key == "skills" and key in ("languages", "skills"):
                     return None
                 return key, title, remainder.strip() or None
@@ -449,12 +515,30 @@ class ResumeParser:
                     continue
         return ""
 
+    def _is_plausible_website(self, candidate: str, email: str) -> bool:
+        low = candidate.lower()
+        if (
+            "@" in candidate
+            or "linkedin.com" in low
+            or "github.com" in low
+            or email.lower() == low
+        ):
+            return False
+        if low.startswith(("http://", "https://", "www.")):
+            return True
+        return bool(
+            re.search(
+                r"\.(?:com|dev|io|org|net|me|app|xyz|co|ai)(?:\.[a-z]{2})?$",
+                low,
+            )
+        )
+
     def parse_personal_info(
         self, header_lines: List[str], full_text: str
     ) -> PersonalInfo:
         """Extract personal & contact information strictly from header and contact lines."""
-        header_text = "\n".join(header_lines) if header_lines else full_text[:800]
-        contact_scope = header_text if header_text.strip() else full_text[:800]
+        header_text = "\n".join(header_lines) if header_lines else full_text[:900]
+        contact_scope = header_text if header_text.strip() else full_text[:900]
 
         email = ""
         email_match = self.EMAIL_RE.search(contact_scope) or self.EMAIL_RE.search(full_text)
@@ -473,30 +557,44 @@ class ResumeParser:
         if gh_match:
             github = f"github.com/{gh_match.group(1)}"
 
-        website = ""
-        url_scope = self.EMAIL_RE.sub(" ", contact_scope)
-        for url_match in self.URL_RE.finditer(url_scope):
-            candidate = url_match.group(0).rstrip(".,;")
-            low = candidate.lower()
-            if (
-                "@" in candidate
-                or "linkedin.com" in low
-                or "github.com" in low
-                or email.lower() == low
-            ):
-                continue
-            # Require a known web prefix or plausible TLD to avoid matching tech terms like Node.js
-            if low.startswith(("http://", "https://", "www.")) or low.endswith(
-                (".com", ".dev", ".io", ".org", ".net", ".me", ".app")
-            ):
-                website = candidate
-                break
-
+        # Check explicit labeled fields in header segments (Location:, Portfolio:, Website:)
         location = ""
-        for line in header_lines:
-            # Split multi-column contact lines on pipe / bullets
-            segments = re.split(r"[|•·]", line)
-            for seg in segments:
+        website = ""
+        header_segments = [
+            seg.strip()
+            for line in header_lines
+            for seg in re.split(r"[|•·]", line)
+            if seg.strip()
+        ]
+        for seg in header_segments:
+            loc_label = re.match(r"^(?:location|address)\s*:\s*(.+)$", seg, re.IGNORECASE)
+            if loc_label and not location:
+                location = loc_label.group(1).strip(" ,-|•·")
+                continue
+
+            web_label = re.match(
+                r"^(?:portfolio|website|web|site|url)\s*:\s*(.+)$",
+                seg,
+                re.IGNORECASE,
+            )
+            if web_label and not website:
+                val = web_label.group(1).strip(" ,-|•·")
+                if val and "linkedin.com" not in val.lower() and "github.com" not in val.lower():
+                    website = val
+                    continue
+
+        if not website:
+            url_scope = self.EMAIL_RE.sub(" ", contact_scope)
+            for url_match in self.URL_RE.finditer(url_scope):
+                candidate = url_match.group(0).rstrip(".,;")
+                if self._is_plausible_website(candidate, email):
+                    website = candidate
+                    break
+
+        if not location:
+            for seg in header_segments:
+                if re.match(r"^(?:phone|tel|email|mail|github|linkedin|portfolio|website)\s*:", seg, re.IGNORECASE):
+                    continue
                 cleaned = self.EMAIL_RE.sub("", seg)
                 cleaned = self.LINKEDIN_RE.sub("", cleaned)
                 cleaned = self.GITHUB_RE.sub("", cleaned)
@@ -511,8 +609,6 @@ class ResumeParser:
                 if loc_match:
                     location = loc_match.group(1).strip()
                     break
-            if location:
-                break
 
         name = ""
         name_line_idx = -1
@@ -520,12 +616,21 @@ class ResumeParser:
             low = line.lower()
             if any(
                 marker in low
-                for marker in ("resume", "curriculum vitae", "email", "phone", "http", "linkedin", "github")
+                for marker in (
+                    "resume",
+                    "curriculum vitae",
+                    "email:",
+                    "phone:",
+                    "location:",
+                    "portfolio:",
+                    "http",
+                    "linkedin",
+                    "github",
+                )
             ):
                 continue
             if "@" in line or any(ch.isdigit() for ch in line):
                 continue
-            # Support "Name | Headline" on the first line
             candidate_part = re.split(r"[|•·]", line)[0].strip()
             words = candidate_part.split()
             if 2 <= len(words) <= 5 and all(
@@ -542,6 +647,7 @@ class ResumeParser:
                 after_pipe = first_line.split("|", 1)[1].strip()
                 if (
                     after_pipe
+                    and ":" not in after_pipe
                     and "@" not in after_pipe
                     and not self._extract_phone(after_pipe)
                     and not DATE_RANGE_RE.search(after_pipe)
@@ -551,20 +657,25 @@ class ResumeParser:
                     headline = after_pipe
             elif name_line_idx + 1 < len(header_lines):
                 next_line = header_lines[name_line_idx + 1].strip()
+                first_seg = re.split(r"[|•·]", next_line)[0].strip()
                 if (
-                    next_line
-                    and "@" not in next_line
-                    and not self._extract_phone(next_line)
-                    and not self.LINKEDIN_RE.search(next_line)
-                    and not self.GITHUB_RE.search(next_line)
-                    and not DATE_RANGE_RE.search(next_line)
-                    and not next_line.endswith(".")
-                    and "|" not in next_line
-                    and "•" not in next_line
-                    and next_line != location
-                    and 2 <= len(next_line.split()) <= 8
+                    first_seg
+                    and not re.match(
+                        r"^(?:location|address|phone|tel|email|linkedin|github|portfolio|website)\s*:",
+                        first_seg,
+                        re.IGNORECASE,
+                    )
+                    and "@" not in first_seg
+                    and not self._extract_phone(first_seg)
+                    and not self.LINKEDIN_RE.search(first_seg)
+                    and not self.GITHUB_RE.search(first_seg)
+                    and not DATE_RANGE_RE.search(first_seg)
+                    and not first_seg.endswith(".")
+                    and first_seg != location
+                    and first_seg != website
+                    and 2 <= len(first_seg.split()) <= 8
                 ):
-                    headline = next_line
+                    headline = first_seg
 
         return PersonalInfo(
             name=name,
@@ -585,6 +696,31 @@ class ResumeParser:
         low = text.lower()
         return any(re.search(rf"\b{re.escape(kw)}\b", low) for kw in COMPANY_KEYWORDS)
 
+    def _split_company_and_location(self, segment: str) -> Tuple[str, str]:
+        """Separate 'Company Name, City (Work Mode)' cleanly without discarding company."""
+        # Find last comma outside parentheses
+        depth = 0
+        last_comma = -1
+        for idx, ch in enumerate(segment):
+            if ch in "([":
+                depth += 1
+            elif ch in ")]":
+                depth = max(0, depth - 1)
+            elif depth == 0 and ch == ",":
+                last_comma = idx
+
+        if last_comma <= 0:
+            return segment.strip(), ""
+
+        left = segment[:last_comma].strip()
+        right = segment[last_comma + 1 :].strip()
+        # Avoid splitting 'Acme, Inc.' or 'Acme, LLC' into company + location
+        if re.match(r"^(?:inc|llc|ltd|corp|co|lp|llp)\.?$", right, re.IGNORECASE):
+            return segment.strip(), ""
+        if left and right:
+            return left, right
+        return segment.strip(), ""
+
     def _split_job_header_segments(
         self, segments: List[str]
     ) -> Tuple[str, str, str, str]:
@@ -599,11 +735,15 @@ class ResumeParser:
             seg = seg.strip()
             if not seg:
                 continue
-            if not duration and (DATE_RANGE_RE.search(seg) or SINGLE_YEAR_RE.fullmatch(seg)):
+            if not duration and (DATE_RANGE_RE.fullmatch(seg) or SINGLE_YEAR_RE.fullmatch(seg)):
                 duration = seg
             elif not location and (
                 seg.lower() in ("remote", "hybrid", "on-site", "onsite")
-                or self.LOCATION_RE.fullmatch(seg)
+                or (
+                    not self._looks_like_company(seg)
+                    and not self._looks_like_role(seg)
+                    and re.fullmatch(r"[A-Z][A-Za-z.\- ]+,\s*[A-Z]{2}", seg)
+                )
             ):
                 location = seg
             else:
@@ -614,19 +754,27 @@ class ResumeParser:
             at_match = re.match(r"^(.+?)\s+at\s+(.+)$", part, re.IGNORECASE)
             if at_match:
                 position = at_match.group(1).strip()
-                company = at_match.group(2).strip()
+                company, loc = self._split_company_and_location(at_match.group(2).strip())
+                if loc and not location:
+                    location = loc
             elif self._looks_like_role(part) and not self._looks_like_company(part):
                 position = part
             else:
-                company = part
+                company, loc = self._split_company_and_location(part)
+                if loc and not location:
+                    location = loc
         elif len(remaining) >= 2:
             first, second = remaining[0], remaining[1]
             if self._looks_like_company(first) and not self._looks_like_company(second):
-                company, position = first, second
+                raw_company, position = first, second
             elif self._looks_like_role(second) and not self._looks_like_role(first):
-                company, position = first, second
+                raw_company, position = first, second
             else:
-                position, company = first, second
+                position, raw_company = first, second
+
+            company, loc = self._split_company_and_location(raw_company)
+            if loc and not location:
+                location = loc
             if len(remaining) > 2 and not location:
                 location = remaining[2]
 
@@ -651,9 +799,9 @@ class ResumeParser:
             if not stripped:
                 continue
 
-            # 1. Bullet item
-            if BULLET_PREFIX_RE.match(stripped):
-                bullet_text = BULLET_PREFIX_RE.sub("", stripped).strip()
+            # 1. Bullet item (supports ASCII and Unicode bullets)
+            if _is_bullet(stripped):
+                bullet_text = _strip_bullet(stripped)
                 if current is None:
                     current = ExperienceEntry()
                 if bullet_text:
@@ -661,25 +809,34 @@ class ResumeParser:
                     last_was_bullet = True
                 continue
 
-            # 2. "Position at Company (Duration)"
+            # 2. Pure date range line (must run BEFORE splitting on em-dash!)
+            full_date_match = DATE_RANGE_RE.fullmatch(stripped)
+            if full_date_match:
+                if current and not current.duration:
+                    current.duration = stripped
+                    last_was_bullet = False
+                    continue
+
+            # 3. "Position at Company (Duration)"
             at_match = re.match(
                 r"^(.+?)\s+at\s+(.+?)(?:\s*\(([^)]+)\))?$", stripped, re.IGNORECASE
             )
-            if at_match:
+            if at_match and not last_was_bullet:
                 flush_current()
+                comp, loc = self._split_company_and_location(at_match.group(2).strip())
                 current = ExperienceEntry(
                     position=at_match.group(1).strip(),
-                    company=at_match.group(2).strip(),
+                    company=comp,
+                    location=loc,
                     duration=(at_match.group(3) or "").strip(),
                 )
                 continue
 
-            # 3. Delimited header line (|, •, —, –)
+            # 4. Delimited header line (|, •, — outside parentheses)
             if any(sep in stripped for sep in ("|", "•", "—", " – ")):
-                parts = [p.strip() for p in re.split(r"\s*(?:\||•|—|\s–\s)\s*", stripped) if p.strip()]
+                parts = _split_pipe_outside_parens(stripped)
                 if len(parts) >= 2:
                     pos, comp, loc, dur = self._split_job_header_segments(parts)
-                    # Attach company/duration to current entry if current only had position
                     if (
                         current
                         and not current.bullets
@@ -693,6 +850,7 @@ class ResumeParser:
                             current.location = loc
                         if dur and not current.duration:
                             current.duration = dur
+                        last_was_bullet = False
                         continue
 
                     flush_current()
@@ -704,7 +862,7 @@ class ResumeParser:
                     )
                     continue
 
-            # 4. Line containing a date range (e.g., "Senior Engineer  Jan 2021 - Present")
+            # 5. Line containing a date range + text (e.g. "Senior Engineer  Jan 2021 - Present")
             date_match = DATE_RANGE_RE.search(stripped)
             if date_match:
                 dur = date_match.group(0).strip()
@@ -714,13 +872,11 @@ class ResumeParser:
                     last_was_bullet = False
                     continue
                 if current and not current.duration and not current.bullets and before_date:
-                    # Second header line carrying company/location + date
-                    loc_match = self.LOCATION_RE.search(before_date)
-                    if loc_match and not current.location:
-                        current.location = loc_match.group(1).strip()
-                        before_date = before_date[: loc_match.start()].strip(" ,-|")
-                    if not current.company and before_date:
-                        current.company = before_date
+                    comp, loc = self._split_company_and_location(before_date)
+                    if not current.company and comp:
+                        current.company = comp
+                        if loc and not current.location:
+                            current.location = loc
                     elif not current.position and before_date:
                         current.position = before_date
                     current.duration = dur
@@ -737,31 +893,24 @@ class ResumeParser:
                 )
                 continue
 
-            # 5. Wrapped continuation of the previous bullet
+            # 6. Wrapped continuation of the previous bullet
             if last_was_bullet and current and current.bullets:
                 current.bullets[-1] = f"{current.bullets[-1]} {stripped}".strip()
                 continue
 
-            # 6. Companion second header line (before bullets start)
+            # 7. Companion second header line (before bullets start)
             if current and not current.bullets:
-                loc_match = self.LOCATION_RE.search(stripped)
-                loc_val = ""
-                remainder = stripped
-                if loc_match and not current.location:
-                    loc_val = loc_match.group(1).strip()
-                    remainder = stripped[: loc_match.start()].strip(" ,-|")
-                if not current.company and remainder:
-                    current.company = remainder
-                    if loc_val:
-                        current.location = loc_val
+                comp, loc = self._split_company_and_location(stripped)
+                if not current.company and comp:
+                    current.company = comp
+                    if loc and not current.location:
+                        current.location = loc
                     continue
-                if not current.position and remainder:
-                    current.position = remainder
-                    if loc_val:
-                        current.location = loc_val
+                if not current.position and stripped:
+                    current.position = stripped
                     continue
 
-            # 7. Start a new entry if line looks like a header
+            # 8. Start a new entry
             flush_current()
             pos, comp, loc, dur = self._split_job_header_segments([stripped])
             current = ExperienceEntry(
@@ -781,7 +930,7 @@ class ResumeParser:
         return degree_text.strip(), ""
 
     def parse_education(self, lines: List[str]) -> List[EducationEntry]:
-        """Parse education entries including degree, field, institution, duration, GPA, highlights."""
+        """Parse education entries including bulleted degrees, GPA, and highlights."""
         entries: List[EducationEntry] = []
         current: Optional[EducationEntry] = None
 
@@ -792,38 +941,46 @@ class ResumeParser:
                 entries.append(current)
             current = None
 
-        for line in lines:
-            stripped = line.strip()
+        for raw_line in lines:
+            stripped = _strip_bullet(raw_line).rstrip()
             if not stripped:
                 continue
+            if stripped.endswith(")."):
+                stripped = stripped[:-1]
+            elif stripped.endswith(".") and not re.search(r"(?:B\.Sc|M\.Sc|B\.S|M\.S|B\.A|M\.A|Ph\.D)\.$", stripped, re.IGNORECASE):
+                stripped = stripped[:-1].strip()
 
             low = stripped.lower()
 
-            # Highlight / GPA / Coursework lines
             gpa_match = re.search(
                 r"\bGPA\s*[:\-]?\s*(\d+(?:\.\d+)?(?:\s*/\s*\d+(?:\.\d+)?)?)",
                 stripped,
                 re.IGNORECASE,
             )
-            if gpa_match and current:
+            if gpa_match and current and "|" not in stripped:
                 current.gpa = gpa_match.group(1).replace(" ", "")
-                if BULLET_PREFIX_RE.match(stripped):
-                    clean = BULLET_PREFIX_RE.sub("", stripped).strip()
-                    if clean and not re.fullmatch(r"GPA\s*[:\-]?\s*[\d./\s]+", clean, re.IGNORECASE):
-                        current.highlights.append(clean)
+                if not re.fullmatch(r"GPA\s*[:\-]?\s*[\d./\s]+", stripped, re.IGNORECASE):
+                    current.highlights.append(stripped)
                 continue
 
-            if BULLET_PREFIX_RE.match(stripped) or low.startswith(
-                ("relevant coursework", "coursework", "honors", "activities", "thesis")
-            ):
+            if low.startswith(("relevant coursework", "coursework", "honors", "activities", "thesis")):
                 if current is None:
                     current = EducationEntry()
-                current.highlights.append(BULLET_PREFIX_RE.sub("", stripped).strip())
+                current.highlights.append(stripped)
                 continue
 
-            # Delimited line (|, •, —)
-            if any(sep in stripped for sep in ("|", "•", "—")):
-                parts = [p.strip() for p in re.split(r"\s*(?:\||•|—)\s*", stripped) if p.strip()]
+            # Extract trailing parenthesized duration like "(2022 — 2026)" BEFORE splitting on —
+            extracted_duration = ""
+            paren_date = re.search(r"\s*\(([^)]*(?:19|20)\d{2}[^)]*)\)\s*$", stripped)
+            work_line = stripped
+            if paren_date:
+                candidate_dur = paren_date.group(1).strip()
+                if DATE_RANGE_RE.search(candidate_dur) or SINGLE_YEAR_RE.search(candidate_dur):
+                    extracted_duration = candidate_dur
+                    work_line = stripped[: paren_date.start()].strip()
+
+            if any(sep in work_line for sep in ("|", "•", "—")):
+                parts = _split_pipe_outside_parens(work_line)
                 if len(parts) >= 2:
                     has_new_degree = any(
                         any(dk in p.lower() for dk in DEGREE_KEYWORDS) for p in parts
@@ -839,6 +996,9 @@ class ResumeParser:
                     if current is None:
                         current = EducationEntry()
 
+                    if extracted_duration and not current.duration:
+                        current.duration = extracted_duration
+
                     for part in parts:
                         p_low = part.lower()
                         gpa_inline = re.search(
@@ -848,15 +1008,15 @@ class ResumeParser:
                         )
                         if gpa_inline:
                             current.gpa = gpa_inline.group(1).replace(" ", "")
-                        elif DATE_RANGE_RE.search(part) or SINGLE_YEAR_RE.fullmatch(part):
+                        elif DATE_RANGE_RE.fullmatch(part) or SINGLE_YEAR_RE.fullmatch(part):
                             current.duration = part
-                        elif any(ik in p_low for ik in INSTITUTION_KEYWORDS) and not current.institution:
-                            current.institution = part
                         elif any(dk in p_low for dk in DEGREE_KEYWORDS) and not current.degree:
                             deg, fld = self._split_degree_and_field(part)
                             current.degree = deg
                             if fld and not current.field:
                                 current.field = fld
+                        elif any(ik in p_low for ik in INSTITUTION_KEYWORDS) and not current.institution:
+                            current.institution = part
                         elif not current.institution:
                             current.institution = part
                         elif not current.degree:
@@ -868,18 +1028,20 @@ class ResumeParser:
 
             has_degree = any(dk in low for dk in DEGREE_KEYWORDS)
             has_inst = any(ik in low for ik in INSTITUTION_KEYWORDS)
-            date_match = DATE_RANGE_RE.search(stripped) or SINGLE_YEAR_RE.search(stripped)
+            date_match = DATE_RANGE_RE.search(work_line) or SINGLE_YEAR_RE.search(work_line)
 
             if has_degree:
                 if current and current.degree:
                     flush_current()
                 if current is None:
                     current = EducationEntry()
-                clean = stripped
+                if extracted_duration and not current.duration:
+                    current.duration = extracted_duration
+                clean = work_line
                 if date_match and not current.duration:
                     current.duration = date_match.group(0).strip()
                     clean = (
-                        stripped[: date_match.start()] + stripped[date_match.end() :]
+                        work_line[: date_match.start()] + work_line[date_match.end() :]
                     ).strip(" ,-|()")
                 deg, fld = self._split_degree_and_field(clean)
                 current.degree = deg
@@ -892,23 +1054,25 @@ class ResumeParser:
                     flush_current()
                 if current is None:
                     current = EducationEntry()
-                clean = stripped
+                if extracted_duration and not current.duration:
+                    current.duration = extracted_duration
+                clean = work_line
                 if date_match and not current.duration:
                     current.duration = date_match.group(0).strip()
                     clean = (
-                        stripped[: date_match.start()] + stripped[date_match.end() :]
+                        work_line[: date_match.start()] + work_line[date_match.end() :]
                     ).strip(" ,-|()")
                 current.institution = clean
                 continue
 
-            if current and date_match and not current.duration:
-                current.duration = date_match.group(0).strip()
+            if current and (extracted_duration or date_match) and not current.duration:
+                current.duration = extracted_duration or date_match.group(0).strip()
 
         flush_current()
         return entries
 
     def parse_projects(self, lines: List[str]) -> List[ProjectEntry]:
-        """Parse project entries with technologies, URL, duration, and bullets."""
+        """Parse project entries with subtitles, URLs, technologies, duration, and wrapped bullets."""
         entries: List[ProjectEntry] = []
         current: Optional[ProjectEntry] = None
         last_was_bullet = False
@@ -926,13 +1090,27 @@ class ResumeParser:
             if not stripped:
                 continue
 
-            if BULLET_PREFIX_RE.match(stripped):
-                bullet_text = BULLET_PREFIX_RE.sub("", stripped).strip()
+            if _is_bullet(stripped):
+                bullet_text = _strip_bullet(stripped)
                 if current is None:
                     current = ProjectEntry()
-                if bullet_text:
-                    current.bullets.append(bullet_text)
-                    last_was_bullet = True
+                if not bullet_text:
+                    continue
+
+                # Check for labeled URL bullet like "Github URL: https://github.com/..."
+                url_bullet = re.match(
+                    r"^(?:github(?:\s+url)?|repo(?:sitory)?|live(?:\s+url)?|url|demo|link)\s*:\s*(https?://\S+|\S+\.\S+)$",
+                    bullet_text,
+                    re.IGNORECASE,
+                )
+                if url_bullet:
+                    if not current.url:
+                        current.url = url_bullet.group(1).rstrip(".,;")
+                    last_was_bullet = False
+                    continue
+
+                current.bullets.append(bullet_text)
+                last_was_bullet = True
                 continue
 
             tech_line = re.match(
@@ -941,11 +1119,7 @@ class ResumeParser:
                 re.IGNORECASE,
             )
             if tech_line and current:
-                techs = [
-                    t.strip()
-                    for t in re.split(r"[,;|•]", tech_line.group(1))
-                    if t.strip()
-                ]
+                techs = _split_outside_parens(tech_line.group(1))
                 current.technologies.extend(techs)
                 last_was_bullet = False
                 continue
@@ -956,24 +1130,36 @@ class ResumeParser:
                 last_was_bullet = False
                 continue
 
-            if last_was_bullet and current and current.bullets:
+            looks_like_project_header = (
+                any(sep in stripped for sep in ("|", "—"))
+                or (
+                    bool(current and current.bullets and current.bullets[-1].endswith("."))
+                    and len(stripped.split()) <= 8
+                    and not stripped.endswith(".")
+                    and stripped[0].isupper()
+                )
+            )
+            if (
+                last_was_bullet
+                and current
+                and current.bullets
+                and not looks_like_project_header
+            ):
                 current.bullets[-1] = f"{current.bullets[-1]} {stripped}".strip()
                 continue
 
             # New project header
             flush_current()
             current = ProjectEntry()
-            parts = [p.strip() for p in re.split(r"\s*(?:\||•|—)\s*", stripped) if p.strip()]
-            name_part = parts[0]
+            parts = _split_pipe_outside_parens(stripped)
+            name_part = parts[0] if parts else stripped
 
-            # Extract inline URL if present
             url_in_header = self.URL_RE.search(stripped)
             if url_in_header:
                 candidate_url = url_in_header.group(0).rstrip(".,;)")
                 if candidate_url.lower().startswith(("http://", "https://", "www.")) or "github.com" in candidate_url.lower():
                     current.url = candidate_url
 
-            # Check for "(Tech1, Tech2)" in project title
             paren_match = re.match(r"^(.+?)\s*\(([^)]+)\)$", name_part)
             if paren_match:
                 current.name = paren_match.group(1).strip()
@@ -981,9 +1167,7 @@ class ResumeParser:
                 if DATE_RANGE_RE.fullmatch(inner) or SINGLE_YEAR_RE.fullmatch(inner):
                     current.duration = inner
                 else:
-                    current.technologies.extend(
-                        [t.strip() for t in re.split(r"[,;]", inner) if t.strip()]
-                    )
+                    current.technologies.extend(_split_outside_parens(inner, ",;"))
             else:
                 current.name = name_part
 
@@ -994,27 +1178,32 @@ class ResumeParser:
                     current.url = extra
                 elif DATE_RANGE_RE.search(extra) or SINGLE_YEAR_RE.fullmatch(extra):
                     current.duration = extra
+                elif "," in extra or ";" in extra:
+                    current.technologies.extend(_split_outside_parens(extra, ",;"))
+                elif len(extra.split()) >= 2 and not current.role:
+                    # Descriptive subtitle (e.g. "Multi-Tenant Cross-Account AWS Cost Auditor")
+                    current.role = extra
                 else:
-                    current.technologies.extend(
-                        [t.strip() for t in re.split(r"[,;]", extra) if t.strip()]
-                    )
+                    current.technologies.append(extra)
 
         flush_current()
         return entries
 
     def parse_skills(self, lines: List[str]) -> List[str]:
-        """Extract deduplicated skills preserving original casing."""
+        """Extract deduplicated skills preserving original casing and parenthesized details."""
         skills: List[str] = []
         seen: set[str] = set()
 
         for line in lines:
-            cleaned = BULLET_PREFIX_RE.sub("", line.strip())
-            cleaned = SKILL_CATEGORY_PREFIX_RE.sub("", cleaned)
+            cleaned = _strip_bullet(line)
             if not cleaned:
                 continue
-            for token in re.split(r"[,;|•\t]+", cleaned):
+            cleaned = SKILL_CATEGORY_PREFIX_RE.sub("", cleaned).strip()
+            if not cleaned:
+                continue
+            for token in _split_outside_parens(cleaned):
                 skill = token.strip().strip("•-*")
-                if not skill or len(skill) > 60:
+                if not skill or len(skill) > 80:
                     continue
                 key = skill.lower()
                 if key not in seen:
@@ -1023,27 +1212,39 @@ class ResumeParser:
         return skills
 
     def parse_certifications(self, lines: List[str]) -> List[CertificationEntry]:
-        """Parse certification entries with optional issuer and date."""
+        """Parse bulleted certification entries with optional wrapped continuation lines."""
+        items: List[str] = []
+        for raw_line in lines:
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            if _is_bullet(stripped) or not items:
+                items.append(_strip_bullet(stripped))
+            else:
+                items[-1] = f"{items[-1]} {stripped}".strip()
+
         certs: List[CertificationEntry] = []
-        for line in lines:
-            cleaned = BULLET_PREFIX_RE.sub("", line.strip())
+        for cleaned in items:
             if not cleaned:
                 continue
-            parts = [p.strip() for p in re.split(r"\s*(?:\||•|—)\s*", cleaned) if p.strip()]
-            name = parts[0]
-            issuer = ""
+            # Extract trailing parenthesized year/range cleanly
             date = ""
-            if len(parts) == 1:
-                year_paren = re.match(r"^(.+?)\s*\(((?:19|20)\d{2}[^)]*)\)$", name)
-                if year_paren:
-                    name = year_paren.group(1).strip()
-                    date = year_paren.group(2).strip()
-            else:
-                for extra in parts[1:]:
-                    if DATE_RANGE_RE.search(extra) or SINGLE_YEAR_RE.search(extra):
-                        date = extra
-                    elif not issuer:
-                        issuer = extra
+            work = cleaned
+            paren_year = re.search(r"\s*\(((?:19|20)\d{2}(?:\s*[-–—]\s*(?:19|20)\d{2})?)\)\s*$", work)
+            if paren_year:
+                date = paren_year.group(1).strip()
+                work = work[: paren_year.start()].strip()
+
+            parts = _split_pipe_outside_parens(work)
+            name = parts[0] if parts else work
+            issuer = ""
+            for extra in parts[1:]:
+                if (DATE_RANGE_RE.fullmatch(extra) or SINGLE_YEAR_RE.fullmatch(extra)) and not date:
+                    date = extra
+                elif not issuer:
+                    issuer = extra
+                else:
+                    issuer = f"{issuer}, {extra}"
             certs.append(CertificationEntry(name=name, issuer=issuer, date=date))
         return certs
 
@@ -1052,11 +1253,11 @@ class ResumeParser:
         languages: List[str] = []
         seen: set[str] = set()
         for line in lines:
-            cleaned = BULLET_PREFIX_RE.sub("", line.strip())
+            cleaned = _strip_bullet(line).rstrip(".")
             if not cleaned:
                 continue
-            for item in re.split(r"[,;|•]+", cleaned):
-                lang = item.strip()
+            for item in _split_outside_parens(cleaned, ",;|•"):
+                lang = item.strip().rstrip(".")
                 if not lang:
                     continue
                 key = lang.lower()
@@ -1120,7 +1321,7 @@ class ResumeParser:
 
         custom_sections: List[CustomSection] = []
         for idx, (key, (title, items)) in enumerate(custom_raw.items(), start=1):
-            clean_items = [BULLET_PREFIX_RE.sub("", item).strip() for item in items if item.strip()]
+            clean_items = [_strip_bullet(item) for item in items if item.strip()]
             custom_sections.append(
                 CustomSection(
                     id=f"custom-{idx}",

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  Database,
   FileDown,
   RotateCcw,
   Sparkles,
@@ -11,6 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   checkHealth,
   matchProfileToJD,
+  saveApplication,
   tailorResume,
   type HealthStatus,
 } from "@/lib/api";
@@ -24,6 +26,7 @@ import {
   type TailorResumeResponse,
   type TemplateId,
 } from "@/lib/types";
+import { HistoryDrawer } from "./history-drawer";
 import { JDAndGapStep } from "./jd-gap-step";
 import { ProfileStep } from "./profile-step";
 import { ResumeSheet } from "./resume-sheet";
@@ -36,6 +39,7 @@ interface PersistedStudioState {
   jobDescription: string;
   focusNotes: string;
   templateId: TemplateId;
+  density: "standard" | "compact";
   tailorResult: TailorResumeResponse | null;
   previewMode: "original" | "tailored";
 }
@@ -55,6 +59,7 @@ export function StudioWorkspace() {
   const [jobDescription, setJobDescription] = useState("");
   const [focusNotes, setFocusNotes] = useState("");
   const [templateId, setTemplateId] = useState<TemplateId>("editorial");
+  const [density, setDensity] = useState<"standard" | "compact">("standard");
   const [matchReport, setMatchReport] = useState<MatchGapReport | null>(null);
   const [tailorResult, setTailorResult] = useState<TailorResumeResponse | null>(
     null
@@ -67,6 +72,8 @@ export function StudioWorkspace() {
   const [healthError, setHealthError] = useState(false);
   const [isMatching, setIsMatching] = useState(false);
   const [isTailoring, setIsTailoring] = useState(false);
+  const [isSavingApplication, setIsSavingApplication] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const { toast } = useToast();
 
   // Hydrate client state safely after mount
@@ -86,6 +93,9 @@ export function StudioWorkspace() {
           parsed.templateId === "minimal"
         ) {
           setTemplateId(parsed.templateId);
+        }
+        if (parsed.density === "standard" || parsed.density === "compact") {
+          setDensity(parsed.density);
         }
         if (parsed.tailorResult) {
           setTailorResult(parsed.tailorResult);
@@ -107,6 +117,7 @@ export function StudioWorkspace() {
       jobDescription,
       focusNotes,
       templateId,
+      density,
       tailorResult,
       previewMode,
     };
@@ -117,6 +128,7 @@ export function StudioWorkspace() {
     jobDescription,
     focusNotes,
     templateId,
+    density,
     tailorResult,
     previewMode,
   ]);
@@ -249,10 +261,69 @@ export function StudioWorkspace() {
     setStep("profile");
   };
 
+  const handleSaveApplication = async () => {
+    if (!tailorResult || !jobDescription.trim()) return;
+    setIsSavingApplication(true);
+    try {
+      const saved = await saveApplication({
+        role_title:
+          tailorResult.after_match.jd_analysis.role_title || "Target Role",
+        job_description: jobDescription,
+        base_profile: profile,
+        tailor_response: tailorResult,
+      });
+      toast({
+        title: "Saved to PostgreSQL History",
+        description: `Archived "${saved.role_title}" (${Math.round(
+          saved.after_score
+        )}% match).`,
+      });
+    } catch (err) {
+      toast({
+        title: "Could not save application",
+        description:
+          err instanceof Error
+            ? err.message
+            : "Start PostgreSQL with: docker compose up -d",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSavingApplication(false);
+    }
+  };
+
   const activePreviewProfile =
     previewMode === "tailored" && tailorResult
       ? tailorResult.tailored_profile
       : profile;
+
+  const handleExportPDF = () => {
+    const rawName = activePreviewProfile.personal.name.trim();
+    const safeName = rawName
+      .replace(/[^A-Za-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+    const suffix = previewMode === "tailored" ? "_Tailored" : "";
+    const exportTitle = safeName
+      ? `${safeName}_Resume${suffix}`
+      : `Zume_Resume${suffix}`;
+
+    const prevTitle = document.title;
+    document.title = exportTitle;
+
+    const restore = () => {
+      document.title = prevTitle;
+      window.removeEventListener("afterprint", restore);
+    };
+    window.addEventListener("afterprint", restore);
+    window.setTimeout(restore, 2000);
+
+    toast({
+      title: "Print dialog ready",
+      description:
+        "Choose 'Save as PDF' and turn off browser 'Headers and footers' for a clean ATS-ready export.",
+    });
+    window.print();
+  };
 
   return (
     <div className="min-h-screen bg-[#F7F5F0] text-[#1A1916]">
@@ -301,6 +372,13 @@ export function StudioWorkspace() {
           <div className="flex items-center gap-2">
             {/* Live Backend Status */}
             <span
+              title={
+                health
+                  ? `API OK · Postgres: ${health.postgres ?? "n/a"} · Redis: ${
+                      health.redis ?? "n/a"
+                    }`
+                  : "Checking backend services"
+              }
               className={`font-mono-label hidden items-center gap-1.5 rounded border px-2 py-1 text-[10px] lg:inline-flex ${
                 healthError
                   ? "border-[#F3D8B6] bg-[#FDF4E7] text-[#92400E]"
@@ -322,10 +400,24 @@ export function StudioWorkspace() {
                 ? "API Offline"
                 : health
                 ? health.gemini_configured
-                  ? "API + Gemini Ready"
+                  ? health.postgres === "connected" && health.redis === "connected"
+                    ? "API · DB · Redis Ready"
+                    : "API + Gemini Ready"
                   : "Local API Ready"
                 : "Checking API..."}
             </span>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setHistoryOpen(true)}
+              className="h-8 text-xs text-[#4C4740]"
+              title="Saved profiles and application history"
+            >
+              <Database className="mr-1.5 h-3.5 w-3.5 text-[#1E4D3B]" />
+              <span className="hidden sm:inline">History</span>
+            </Button>
 
             <Button
               type="button"
@@ -369,10 +461,38 @@ export function StudioWorkspace() {
               )}
             </div>
 
+            {/* Density Toggle */}
+            <div className="hidden items-center rounded border border-[#E5E0D6] bg-white p-0.5 md:flex">
+              {(
+                [
+                  { id: "standard" as const, label: "Std" },
+                  { id: "compact" as const, label: "Compact" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setDensity(opt.id)}
+                  className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                    density === opt.id
+                      ? "bg-[#1E4D3B] text-white"
+                      : "text-[#645E55] hover:text-[#1A1916]"
+                  }`}
+                  title={
+                    opt.id === "compact"
+                      ? "Tighter spacing to fit more on 1 page"
+                      : "Standard editorial spacing"
+                  }
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
             <Button
               type="button"
               size="sm"
-              onClick={() => window.print()}
+              onClick={handleExportPDF}
               disabled={isProfileEmpty(activePreviewProfile)}
               className="h-8 bg-[#1E4D3B] text-xs text-white hover:bg-[#173B2D]"
             >
@@ -420,7 +540,7 @@ export function StudioWorkspace() {
       </header>
 
       {/* Split-Studio Main Workspace */}
-      <main className="mx-auto grid max-w-[1600px] grid-cols-1 gap-6 px-4 py-6 lg:grid-cols-12 lg:px-6">
+      <main className="print-studio-main mx-auto grid max-w-[1600px] grid-cols-1 gap-6 px-4 py-6 lg:grid-cols-12 lg:px-6">
         {/* Left Workbench */}
         <div
           className={`no-print lg:col-span-6 xl:col-span-5 ${
@@ -470,6 +590,7 @@ export function StudioWorkspace() {
             <TailorReviewStep
               tailorResult={tailorResult}
               isTailoring={isTailoring}
+              isSavingApplication={isSavingApplication}
               onUpdateTailoredProfile={(next) => {
                 if (!tailorResult) return;
                 setTailorResult({ ...tailorResult, tailored_profile: next });
@@ -483,6 +604,7 @@ export function StudioWorkspace() {
                   description: "Tailored summary, bullets, and skills saved into your base profile.",
                 });
               }}
+              onSaveApplication={() => void handleSaveApplication()}
               onGoToJDStep={() => setStep("jd")}
             />
           )}
@@ -494,7 +616,7 @@ export function StudioWorkspace() {
             mobilePane === "workbench" ? "hidden lg:block" : "block"
           }`}
         >
-          <div className="lg:sticky lg:top-20">
+          <div className="print-sticky-reset lg:sticky lg:top-20">
             {tailorResult && (
               <div className="no-print mb-3 flex items-center justify-between rounded-md border border-[#E5E0D6] bg-white px-3 py-2">
                 <span className="text-xs font-medium text-[#4C4740]">
@@ -535,17 +657,47 @@ export function StudioWorkspace() {
             <ResumeSheet
               profile={activePreviewProfile}
               templateId={templateId}
+              density={density}
               badgeLabel={
                 tailorResult
-                  ? `${templateId} · ${
+                  ? `${templateId} · ${density} · ${
                       previewMode === "tailored" ? "tailored" : "original"
                     }`
-                  : `${templateId} template`
+                  : `${templateId} · ${density}`
               }
             />
           </div>
         </div>
       </main>
+
+      <HistoryDrawer
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        currentProfile={profile}
+        postgresConnected={health?.postgres === "connected"}
+        onLoadProfile={(record) => {
+          setProfile(record.profile);
+          setParseMeta(null);
+          setTailorResult(null);
+          setPreviewMode("original");
+          setStep("profile");
+          toast({
+            title: "Profile loaded",
+            description: `Loaded "${record.label}".`,
+          });
+        }}
+        onLoadApplication={(record) => {
+          setProfile(record.base_profile);
+          setJobDescription(record.job_description);
+          setTailorResult(record.tailor_response);
+          setPreviewMode("tailored");
+          setStep("tailor");
+          toast({
+            title: "Application loaded",
+            description: `Loaded tailored draft for ${record.role_title}.`,
+          });
+        }}
+      />
     </div>
   );
 }

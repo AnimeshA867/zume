@@ -19,6 +19,7 @@ from models import (
     TailorChange,
     TailorResumeRequest,
 )
+from storage import RedisTailorCache
 
 
 @pytest.fixture
@@ -169,7 +170,9 @@ def test_verifier_blocks_hallucinated_skills_and_flags_leaks():
             ],
         )
 
-    service = GeminiTailorService(generator=adversarial_mock)
+    service = GeminiTailorService(
+        generator=adversarial_mock, cache=RedisTailorCache(enabled=False)
+    )
     res = service.tailor(
         TailorResumeRequest(profile=profile, job_description=SAMPLE_JD)
     )
@@ -212,7 +215,9 @@ def test_tailor_cache_prevents_duplicate_gemini_calls():
             changes=[],
         )
 
-    service = GeminiTailorService(generator=counting_mock)
+    service = GeminiTailorService(
+        generator=counting_mock, cache=RedisTailorCache(enabled=False)
+    )
     req = TailorResumeRequest(profile=profile, job_description=SAMPLE_JD)
 
     first = service.tailor(req)
@@ -256,7 +261,11 @@ def test_api_tailor_resume_with_mocked_service(client, monkeypatch):
             ],
         )
 
-    monkeypatch.setattr(main_module, "tailor_service", GeminiTailorService(generator=fake_gen))
+    monkeypatch.setattr(
+        main_module,
+        "tailor_service",
+        GeminiTailorService(generator=fake_gen, cache=RedisTailorCache(enabled=False)),
+    )
     resp = client.post(
         "/api/tailor-resume",
         json={

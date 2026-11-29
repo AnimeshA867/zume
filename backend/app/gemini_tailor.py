@@ -1,4 +1,3 @@
-from collections import OrderedDict
 import copy
 import hashlib
 import json
@@ -22,6 +21,7 @@ from models import (
     TailorResumeResponse,
     VerificationReport,
 )
+from storage import RedisTailorCache
 
 logger = logging.getLogger(__name__)
 
@@ -204,11 +204,12 @@ class GeminiTailorService:
         model_name: Optional[str] = None,
         max_cache_size: int = 64,
         generator: Optional[Callable[[str, str], GeminiTailorPayload]] = None,
+        cache: Optional[RedisTailorCache] = None,
     ) -> None:
         self.model_name = model_name or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
         self.max_cache_size = max_cache_size
         self._generator = generator
-        self._cache: OrderedDict[str, TailorResumeResponse] = OrderedDict()
+        self._cache_backend = cache or RedisTailorCache(max_memory_entries=max_cache_size)
 
     def _compute_cache_key(self, request: TailorResumeRequest) -> str:
         payload = {
@@ -298,11 +299,12 @@ class GeminiTailorService:
             raise ValueError("Job description cannot be empty.")
 
         cache_key = self._compute_cache_key(request)
-        if not request.force_refresh and cache_key in self._cache:
-            self._cache.move_to_end(cache_key)
-            cached_resp = self._cache[cache_key].model_copy(deep=True)
-            cached_resp.cached = True
-            return cached_resp
+        if not request.force_refresh:
+            cached_resp = self._cache_backend.get(cache_key)
+            if cached_resp is not None:
+                cached_resp = cached_resp.model_copy(deep=True)
+                cached_resp.cached = True
+                return cached_resp
 
         before_match = match_profile_to_jd(request.profile, request.job_description)
         prompt = self._build_prompt(
@@ -330,9 +332,6 @@ class GeminiTailorService:
             cached=False,
         )
 
-        self._cache[cache_key] = response.model_copy(deep=True)
-        self._cache.move_to_end(cache_key)
-        while len(self._cache) > self.max_cache_size:
-            self._cache.popitem(last=False)
+        self._cache_backend.set(cache_key, response.model_copy(deep=True))
 
         return response

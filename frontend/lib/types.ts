@@ -145,6 +145,34 @@ export type TemplateId = "editorial" | "executive" | "minimal";
 
 export type StudioStep = "profile" | "jd" | "tailor";
 
+export interface SavedProfileSummary {
+  id: string;
+  label: string;
+  candidate_name: string;
+  headline: string;
+  updated_at: string;
+}
+
+export interface SavedProfileRecord extends SavedProfileSummary {
+  profile: CandidateProfile;
+}
+
+export interface SavedApplicationSummary {
+  id: string;
+  role_title: string;
+  company_hint: string;
+  before_score: number;
+  after_score: number;
+  model_used: string;
+  created_at: string;
+}
+
+export interface SavedApplicationRecord extends SavedApplicationSummary {
+  job_description: string;
+  base_profile: CandidateProfile;
+  tailor_response: TailorResumeResponse;
+}
+
 export function isProfileEmpty(profile: CandidateProfile): boolean {
   const p = profile.personal;
   return (

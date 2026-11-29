@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: zume-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-zume}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-zume}
+      POSTGRES_DB: ${POSTGRES_DB:-zume}
+    ports:
+      - "5432:5432"
+    volumes:
+      - zume_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zume -d zume"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: zume-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - zume_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  zume_pgdata:
+  zume_redisdata:

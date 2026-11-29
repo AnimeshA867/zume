@@ -216,3 +216,48 @@ class TailorResumeResponse(BaseModel):
     verification: VerificationReport
     model_used: str
     cached: bool = False
+
+
+# --- Phase 5 PostgreSQL Persistence Schemas ---
+
+
+class SaveProfileRequest(BaseModel):
+    label: str
+    profile: CandidateProfile
+    profile_id: Optional[str] = None
+
+
+class SavedProfileSummary(BaseModel):
+    id: str
+    label: str
+    candidate_name: str = ""
+    headline: str = ""
+    updated_at: str
+
+
+class SavedProfileRecord(SavedProfileSummary):
+    profile: CandidateProfile
+
+
+class SaveApplicationRequest(BaseModel):
+    role_title: str = ""
+    company_hint: str = ""
+    job_description: str
+    base_profile: CandidateProfile
+    tailor_response: TailorResumeResponse
+
+
+class SavedApplicationSummary(BaseModel):
+    id: str
+    role_title: str = ""
+    company_hint: str = ""
+    before_score: float = 0.0
+    after_score: float = 0.0
+    model_used: str = ""
+    created_at: str
+
+
+class SavedApplicationRecord(SavedApplicationSummary):
+    job_description: str
+    base_profile: CandidateProfile
+    tailor_response: TailorResumeResponse

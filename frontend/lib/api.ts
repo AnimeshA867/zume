@@ -3,6 +3,10 @@ import type {
   JDAnalysisResponse,
   MatchGapReport,
   ParseResumeResponse,
+  SavedApplicationRecord,
+  SavedApplicationSummary,
+  SavedProfileRecord,
+  SavedProfileSummary,
   TailorResumeRequest,
   TailorResumeResponse,
 } from "./types";
@@ -13,6 +17,8 @@ export const API_BASE_URL =
 export interface HealthStatus {
   status: string;
   gemini_configured: boolean;
+  postgres?: "connected" | "unavailable";
+  redis?: "connected" | "unavailable";
 }
 
 async function handleResponse<T>(res: Response): Promise<T> {
@@ -87,4 +93,80 @@ export async function tailorResume(
     body: JSON.stringify(request),
   });
   return handleResponse<TailorResumeResponse>(res);
+}
+
+export async function listSavedProfiles(): Promise<SavedProfileSummary[]> {
+  const res = await fetch(`${API_BASE_URL}/api/profiles`, {
+    cache: "no-store",
+  });
+  return handleResponse<SavedProfileSummary[]>(res);
+}
+
+export async function saveBaseProfile(
+  label: string,
+  profile: CandidateProfile,
+  profileId?: string
+): Promise<SavedProfileRecord> {
+  const res = await fetch(`${API_BASE_URL}/api/profiles`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label, profile, profile_id: profileId }),
+  });
+  return handleResponse<SavedProfileRecord>(res);
+}
+
+export async function getSavedProfile(
+  profileId: string
+): Promise<SavedProfileRecord> {
+  const res = await fetch(`${API_BASE_URL}/api/profiles/${profileId}`, {
+    cache: "no-store",
+  });
+  return handleResponse<SavedProfileRecord>(res);
+}
+
+export async function deleteSavedProfile(profileId: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/profiles/${profileId}`, {
+    method: "DELETE",
+  });
+  await handleResponse<{ deleted: boolean }>(res);
+}
+
+export async function listSavedApplications(): Promise<
+  SavedApplicationSummary[]
+> {
+  const res = await fetch(`${API_BASE_URL}/api/applications`, {
+    cache: "no-store",
+  });
+  return handleResponse<SavedApplicationSummary[]>(res);
+}
+
+export async function saveApplication(params: {
+  role_title: string;
+  company_hint?: string;
+  job_description: string;
+  base_profile: CandidateProfile;
+  tailor_response: TailorResumeResponse;
+}): Promise<SavedApplicationRecord> {
+  const res = await fetch(`${API_BASE_URL}/api/applications`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
+  return handleResponse<SavedApplicationRecord>(res);
+}
+
+export async function getSavedApplication(
+  appId: string
+): Promise<SavedApplicationRecord> {
+  const res = await fetch(`${API_BASE_URL}/api/applications/${appId}`, {
+    cache: "no-store",
+  });
+  return handleResponse<SavedApplicationRecord>(res);
+}
+
+export async function deleteSavedApplication(appId: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/applications/${appId}`, {
+    method: "DELETE",
+  });
+  await handleResponse<{ deleted: boolean }>(res);
 }

@@ -14,6 +14,12 @@ from models import (
     MatchGapReport,
     TailorResumeRequest,
     TailorResumeResponse,
+    SaveProfileRequest,
+    SavedProfileSummary,
+    SavedProfileRecord,
+    SaveApplicationRequest,
+    SavedApplicationSummary,
+    SavedApplicationRecord,
 )
 from resume_parser import ResumeParser
 from jd_analyzer import analyze_job_description_local
@@ -23,6 +29,7 @@ from gemini_tailor import (
     GeminiTailorService,
     RateLimitError,
 )
+from storage import PostgresStore, RedisTailorCache, StorageUnavailableError
 import os
 from pathlib import Path
 from dotenv import load_dotenv
@@ -54,9 +61,11 @@ app.add_middleware(
 
 messages_list: dict[int, MsgPayload] = {}
 
-# Initialize resume parser and Gemini tailor service
+# Initialize resume parser, Redis cache, Postgres store, and Gemini tailor service
 resume_parser = ResumeParser()
-tailor_service = GeminiTailorService()
+redis_cache = RedisTailorCache()
+postgres_store = PostgresStore()
+tailor_service = GeminiTailorService(cache=redis_cache)
 
 @app.get("/")
 def root() -> dict[str, str]:
@@ -68,6 +77,8 @@ def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "gemini_configured": bool(os.getenv("GEMINI_API_KEY")),
+        "postgres": "connected" if postgres_store.ping() else "unavailable",
+        "redis": "connected" if redis_cache.ping() else "unavailable",
     }
 
 @app.get("/about")
@@ -171,6 +182,87 @@ async def tailor_resume_api(payload: TailorResumeRequest) -> TailorResumeRespons
     except Exception as exc:
         logger.error(f"Error tailoring resume: {exc}")
         raise HTTPException(status_code=500, detail=f"Failed to tailor resume: {exc}")
+
+
+# --- Phase 5 PostgreSQL Persistence Endpoints ---
+
+
+@app.get("/api/profiles", response_model=List[SavedProfileSummary])
+async def list_profiles_api() -> List[SavedProfileSummary]:
+    try:
+        return postgres_store.list_profiles()
+    except StorageUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+
+@app.post("/api/profiles", response_model=SavedProfileRecord)
+async def save_profile_api(payload: SaveProfileRequest) -> SavedProfileRecord:
+    try:
+        return postgres_store.save_profile(payload)
+    except StorageUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+
+@app.get("/api/profiles/{profile_id}", response_model=SavedProfileRecord)
+async def get_profile_api(profile_id: str) -> SavedProfileRecord:
+    try:
+        record = postgres_store.get_profile(profile_id)
+    except StorageUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    if not record:
+        raise HTTPException(status_code=404, detail="Saved profile not found.")
+    return record
+
+
+@app.delete("/api/profiles/{profile_id}")
+async def delete_profile_api(profile_id: str) -> Dict[str, bool]:
+    try:
+        deleted = postgres_store.delete_profile(profile_id)
+    except StorageUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Saved profile not found.")
+    return {"deleted": True}
+
+
+@app.get("/api/applications", response_model=List[SavedApplicationSummary])
+async def list_applications_api() -> List[SavedApplicationSummary]:
+    try:
+        return postgres_store.list_applications()
+    except StorageUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+
+@app.post("/api/applications", response_model=SavedApplicationRecord)
+async def save_application_api(
+    payload: SaveApplicationRequest,
+) -> SavedApplicationRecord:
+    try:
+        return postgres_store.save_application(payload)
+    except StorageUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+
+@app.get("/api/applications/{app_id}", response_model=SavedApplicationRecord)
+async def get_application_api(app_id: str) -> SavedApplicationRecord:
+    try:
+        record = postgres_store.get_application(app_id)
+    except StorageUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    if not record:
+        raise HTTPException(status_code=404, detail="Saved application not found.")
+    return record
+
+
+@app.delete("/api/applications/{app_id}")
+async def delete_application_api(app_id: str) -> Dict[str, bool]:
+    try:
+        deleted = postgres_store.delete_application(app_id)
+    except StorageUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Saved application not found.")
+    return {"deleted": True}
 
 
 @app.post("/extract_resume")

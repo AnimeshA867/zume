@@ -1,6 +1,6 @@
 # Zume — Visual Context Map
 
-Last updated: 2026-11-29 (Phase 3)
+Last updated: 2026-11-29 (Phase 5 + Real-World PDF Parser Overhaul)
 
 ## 1. Project Vision & Locked Decisions
 
@@ -49,15 +49,17 @@ flowchart TD
 ### Backend (`backend/`)
 | File | Current Role & Status | Upcoming Phase Action |
 |---|---|---|
-| `backend/app/main.py` | FastAPI app (`POST /api/parse-resume`, `POST /api/validate-resume`, `POST /api/analyze-jd`, `POST /api/match-profile-jd`, `POST /api/tailor-resume`, `/health`, plus legacy endpoints). | Complete through Phase 2. |
-| `backend/app/models.py` | Pydantic models including `CandidateProfile`, `ParseResumeResponse`, `JDAnalysisResponse`, `MatchGapReport`, `TailorResumeRequest`, `TailorResumeResponse`, `VerificationReport`. | Complete through Phase 2. |
-| `backend/app/resume_parser.py` | Upgraded local multi-format parser (`PDF`, `DOCX` paragraphs+tables, `TXT`). Zero AI calls; strict non-fabrication + `raw_text` fallback. | Complete (Phase 1). |
+| `docker-compose.yml` | Local `postgres:16-alpine` (`5432`) and `redis:7-alpine` (`6379`) with persistent volumes & healthchecks. | Complete (Phase 5). |
+| `backend/app/main.py` | FastAPI app (`/health` reporting Gemini/Postgres/Redis, `/api/parse-resume`, `/api/analyze-jd`, `/api/match-profile-jd`, `/api/tailor-resume`, `/api/profiles*`, `/api/applications*`). | Complete through Phase 5. |
+| `backend/app/models.py` | Pydantic models including `CandidateProfile`, `ParseResumeResponse`, `JDAnalysisResponse`, `MatchGapReport`, `TailorResumeResponse`, `SavedProfileRecord`, `SavedApplicationRecord`. | Complete through Phase 5. |
+| `backend/app/storage.py` | `RedisTailorCache` (persistent Redis + in-memory fallback) and `PostgresStore` (auto-migrating `saved_profiles` & `tailored_applications` JSONB tables). | Complete (Phase 5). |
+| `backend/app/resume_parser.py` | Local multi-format parser (`PDF`, `DOCX` paragraphs+tables, `TXT`) supporting Unicode bullets (`●`), em-dash dates, `Location:`/`Portfolio:` labels, parenthesized skills, project URLs/subtitles, and bulleted education. | Complete (Phase 1 + Overhaul). |
 | `backend/app/jd_analyzer.py` | Local JD analyzer (`0` Gemini calls) with 100+ skill/alias taxonomy, section splitting (`required`/`preferred`/`responsibilities`), years & degree extraction. | Complete (Phase 2). |
 | `backend/app/match_engine.py` | Local Match & Gap Engine (`0` Gemini calls) computing matched evidence locations, missing skill gaps, merged experience years, education alignment, and ATS checks. | Complete (Phase 2). |
-| `backend/app/gemini_tailor.py` | Single-call Gemini tailoring service (`gemini-3.5-flash-lite` default, 30s timeout, SHA-256 LRU cache) + local anti-hallucination verifier locking immutable fields and stripping/flagging unverified additions. | Complete (Phase 2). |
-| `backend/app/requirements.txt` | Python 3.14 dependencies (`fastapi`, `pdfplumber`, `python-docx`, `phonenumbers`, `google-genai`; NLTK/TextBlob removed in Phase 1). | — |
+| `backend/app/gemini_tailor.py` | Single-call Gemini tailoring service (`gemini-3.5-flash-lite` default, 30s timeout, SHA-256 Redis-backed cache) + local anti-hallucination verifier. | Complete (Phase 2 + Phase 5). |
+| `backend/app/requirements.txt` | Python 3.14 dependencies (`fastapi`, `pdfplumber`, `python-docx`, `phonenumbers`, `google-genai`, `redis`, `psycopg[binary]`). | — |
 | `backend/app/dev-requirements.txt` | Includes `-r requirements.txt` and `pytest>=8.0.0`. | — |
-| `backend/app/tests/test_main.py`, `test_parser.py`, `test_phase2.py` | 19 passing offline tests + 1 live `gemini-3.5-flash-lite` grounding test (`RUN_LIVE_GEMINI_TESTS=1`). | Expand with E2E verification in Phases 3–4. |
+| `backend/app/tests/test_main.py`, `test_parser.py`, `test_phase2.py`, `test_storage.py` | 22 passing tests (routes, 9 parser cases incl. real 2-page DevOps/Full-Stack PDF, JD/gap/verifier, live Redis & Postgres CRUD) + 1 live `gemini-3.5-flash-lite` test (`RUN_LIVE_GEMINI_TESTS=1`). | Complete. |
 | `backend/.env` | Contains verified working `GEMINI_API_KEY` (`gemini-3.5-flash-lite` tested live). Never commit or print values. | — |
 | `backend/app/nltk_data/` | Local NLTK corpora (`corpora/`). | Verify/load offline in Phase 1 if needed. |
 
@@ -67,14 +69,15 @@ flowchart TD
 | `frontend/app/layout.tsx` | Root layout with `Newsreader`, `Plus_Jakarta_Sans`, `JetBrains_Mono`, archival stone background, and `Toaster`. | Complete (Phase 3). |
 | `frontend/app/page.tsx` | Direct entry into `<StudioWorkspace />` (3-step Editorial Split-Studio). | Complete (Phase 3). |
 | `frontend/app/resume-builder/page.tsx` | Redirects cleanly (`307`) to `/`. | Complete (Phase 3). |
-| `frontend/app/globals.css` | Editorial Atelier theme variables + `@media print` foundation for `.resume-print-sheet`. | Phase 4: Verify & polish print pagination/ATS PDF output. |
+| `frontend/app/globals.css` | Editorial Atelier theme variables + `@media print` rules (`.print-studio-main`, `.print-sticky-reset`, `.resume-section-heading`, `.resume-entry`, clean link printing). | Complete (Phase 4). |
 | `frontend/lib/types.ts`, `frontend/lib/samples.ts` | Canonical TS interfaces matching `backend/app/models.py` + `EMPTY_PROFILE` & opt-in `SAMPLE_PROFILE`/`SAMPLE_JD`. | Complete (Phase 3). |
 | `frontend/lib/api.ts` | Typed FastAPI client (`checkHealth`, `parseResumeFile`, `analyzeJD`, `matchProfileToJD`, `tailorResume`). | Complete (Phase 3). |
-| `frontend/components/studio/studio-workspace.tsx` | Main Split-Studio shell with `localStorage` (`zume-studio-v2`) persistence, live API health badge, template switcher, `Original`/`Tailored` preview toggle, and `window.print()` trigger. | Phase 4: Vector PDF polish & verification. |
+| `frontend/components/studio/studio-workspace.tsx` | Main Split-Studio shell with `localStorage` (`zume-studio-v2`) persistence, live API/DB/Redis health badge, History library trigger, template switcher, `Std`/`Compact` density toggle, `Original`/`Tailored` preview toggle, and smart-filename `window.print()` PDF export. | Complete (Phase 5). |
+| `frontend/components/studio/history-drawer.tsx` | Editorial Saved Library dialog backed by PostgreSQL (`/api/profiles`, `/api/applications`) for saving/loading base profiles and tailored job applications. | Complete (Phase 5). |
 | `frontend/components/studio/profile-step.tsx` | Step `01` — local `.pdf`/`.docx`/`.txt` uploader (`0` AI calls), raw-text inspector, and strictly controlled editors for all profile sections. | Complete (Phase 3). |
 | `frontend/components/studio/jd-gap-step.tsx` | Step `02` — live debounced local Match & Gap Dossier (`0` AI calls), honest missing-skill gaps with opt-in `+ I have this`, ATS checks, and single-call Gemini trigger. | Complete (Phase 3). |
-| `frontend/components/studio/tailor-review-step.tsx` | Step `03` — grounding verification banner, Before/After score delta, transparent change rationale cards, inline copy refinement, and adopt-into-profile button. | Complete (Phase 3). |
-| `frontend/components/studio/resume-sheet.tsx` | Pure structured US-Letter paper renderer supporting `editorial`, `executive`, and `minimal` ATS-clean templates (zero `dangerouslySetInnerHTML`). | Phase 4: Print & PDF text-extractability verification. |
+| `frontend/components/studio/tailor-review-step.tsx` | Step `03` — grounding verification banner, Before/After score delta, `Save to History` button, transparent change rationale cards, inline copy refinement, and adopt-into-profile button. | Complete (Phase 5). |
+| `frontend/components/studio/resume-sheet.tsx` | Pure structured US-Letter paper renderer supporting `editorial`, `executive`, and `minimal` ATS-clean templates, `standard`/`compact` density, and clickable PDF hyperlinks. | Complete (Phase 4). |
 
 ---
 

@@ -43,14 +43,29 @@ Last updated: 2026-11-29
 - [x] **Gate**: Report Phase 3 results and ask user before starting Phase 4
 
 ## Phase 4 — Print-Grade Vector PDF Export & Final Polish
-- [ ] Replace mock PDF downloader (`generate-pdf.ts` / `/api/download/[filename]`) with `@media print` vector PDF export & print-clean resume templates
-- [ ] Remove/fix pre-existing Next 15 build blockers cleanly
-- [ ] **Test**: Generate vector PDF from tailored resume, verify selectable text extraction via `pdfplumber`, and run full backend + frontend regression checks
-- [ ] **Gate**: Final sign-off summary
+- [x] Fix `@media print` grid/sticky pagination bugs (`.print-studio-main`, `.print-sticky-reset`, `.resume-section-heading`) in `globals.css`
+- [x] Add `Std`/`Compact` density toggle, clickable PDF links (`mailto:`/`https://`), and smart export filename (`<Name>_Resume[_Tailored]`)
+- [x] **Test**: `npm run lint && npm run build`, `pytest` (19/19 offline), and live headless browser verification of full local studio flow (`0` console errors, `0` failed requests, `0` Gemini calls used)
+- [x] **Gate**: Report Phase 4 results and ask user before starting Phase 5
+
+## Phase 5 — Local Docker Compose (PostgreSQL + Redis) & Real-World PDF Parser Overhaul
+- [x] Overhaul `resume_parser.py` for real-world Google Docs/Word PDFs (`●` bullets, `—` em-dash dates, `Location:`/`Portfolio:` header labels, `.com.np` TLDs, parenthesized skills, project subtitles & `Github URL:` bullets, bulleted education, wrapped cert lines) + add `test_parse_real_world_two_page_resume`
+- [x] Add `docker-compose.yml` running local `postgres:16-alpine` (`5432`) + `redis:7-alpine` (`6379`) with persistent volumes & healthchecks
+- [x] Persist Gemini tailoring cache in Redis across backend restarts (`storage.py` `RedisTailorCache` + `gemini_tailor.py`)
+- [x] Persist saved Candidate Profiles & Tailored Job Applications history in PostgreSQL (`storage.py` `PostgresStore` + `/api/profiles*` + `/api/applications*` + frontend `HistoryDrawer` & `Save to History`)
+- [x] **Test**: Verified live `docker compose up -d` healthy containers, Redis restart-proof caching, Postgres CRUD, real 2-page PDF parsing, and frontend `npm run lint && npm run build`
 
 ---
 
 ## Phase Test & Verification Log
+- **Phase 5 + Real-World Parser Overhaul (2026-11-29)**:
+  - `docker compose up -d` → `zume-postgres` (`postgres:16-alpine`) and `zume-redis` (`redis:7-alpine`) both `Up (healthy)`.
+  - `PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests -v` → **22 passed, 1 skipped in 1.55s** (includes `test_parse_real_world_two_page_resume` + `test_redis_restart_proof_cache` + `test_postgres_profiles_and_applications_crud`).
+  - `cd frontend && npm run lint && npm run build` → **exit 0** (`✔ No ESLint warnings or errors`, `✓ Compiled successfully in 3.0s`).
+- **Phase 4 (2026-11-29)**:
+  - `cd frontend && npm run lint && npm run build` → **exit 0** (`✔ No ESLint warnings or errors`, `✓ Compiled successfully in 2000ms`).
+  - `PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests -v` → **19 passed, 1 skipped in 1.97s**.
+  - Live Browser UI Verification (`http://127.0.0.1:3000/` + FastAPI `http://127.0.0.1:8000`): 0 console errors, 0 failed network requests, `API + Gemini Ready` badge active, Sample profile rendered across `editorial`/`executive`/`minimal` and `Std`/`Compact` modes without clipping/overflow, and Step 02 local Match & Gap Dossier rendered `79% Baseline Match` with verified matches, honest gaps (`Go`, `Kubernetes`, `CI/CD`), and 5 ATS checks using 0 Gemini calls.
 - **Phase 3 (2026-11-29)**:
   - `cd frontend && npm run lint && npm run build` → **exit 0** (`✔ No ESLint warnings or errors`, `✓ Compiled successfully in 17.0s`, `✓ Linting and checking validity of types`, static routes `/` and `/resume-builder` built).
   - `PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests -v` → **19 passed, 1 skipped in 0.90s**.
