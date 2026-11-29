@@ -135,3 +135,84 @@ class ParseResumeResponse(BaseModel):
     detected_sections: List[str] = Field(default_factory=list)
     confidence_score: float = 0.0
     warnings: List[str] = Field(default_factory=list)
+
+
+# --- Phase 2 JD Analysis, Match/Gap Engine & Tailoring Schemas ---
+
+
+class AnalyzeJDRequest(BaseModel):
+    job_description: str
+
+
+class JDAnalysisResponse(BaseModel):
+    role_title: str = ""
+    required_skills: List[str] = Field(default_factory=list)
+    preferred_skills: List[str] = Field(default_factory=list)
+    responsibilities: List[str] = Field(default_factory=list)
+    qualifications: List[str] = Field(default_factory=list)
+    keywords: List[str] = Field(default_factory=list)
+    min_years_experience: Optional[int] = None
+    education_requirement: str = ""
+
+
+class MatchProfileRequest(BaseModel):
+    profile: CandidateProfile
+    job_description: str
+
+
+class SkillMatch(BaseModel):
+    skill: str
+    evidence_locations: List[str] = Field(default_factory=list)
+
+
+class ATSCheck(BaseModel):
+    id: str
+    label: str
+    passed: bool
+    detail: str
+
+
+class MatchGapReport(BaseModel):
+    overall_score: float
+    required_match_ratio: float
+    matched_required_skills: List[SkillMatch] = Field(default_factory=list)
+    missing_required_skills: List[str] = Field(default_factory=list)
+    matched_preferred_skills: List[SkillMatch] = Field(default_factory=list)
+    missing_preferred_skills: List[str] = Field(default_factory=list)
+    estimated_years_experience: float = 0.0
+    experience_alignment: str = "not_specified"
+    education_alignment: str = "not_specified"
+    ats_checks: List[ATSCheck] = Field(default_factory=list)
+    summary: str = ""
+    jd_analysis: JDAnalysisResponse
+
+
+class TailorChange(BaseModel):
+    section: str
+    entry_id: str = ""
+    reason: str
+    before: str = ""
+    after: str = ""
+
+
+class VerificationReport(BaseModel):
+    passed: bool
+    blocked_additions: List[str] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+
+
+class TailorResumeRequest(BaseModel):
+    profile: CandidateProfile
+    job_description: str
+    focus_notes: str = ""
+    force_refresh: bool = False
+
+
+class TailorResumeResponse(BaseModel):
+    tailored_profile: CandidateProfile
+    changes: List[TailorChange] = Field(default_factory=list)
+    before_match: MatchGapReport
+    after_match: MatchGapReport
+    verification: VerificationReport
+    model_used: str
+    cached: bool = False

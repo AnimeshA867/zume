@@ -1,0 +1,90 @@
+import type {
+  CandidateProfile,
+  JDAnalysisResponse,
+  MatchGapReport,
+  ParseResumeResponse,
+  TailorResumeRequest,
+  TailorResumeResponse,
+} from "./types";
+
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+export interface HealthStatus {
+  status: string;
+  gemini_configured: boolean;
+}
+
+async function handleResponse<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    let message = `Request failed (${res.status})`;
+    try {
+      const data = await res.json();
+      if (typeof data?.detail === "string") {
+        message = data.detail;
+      }
+    } catch {
+      // Ignore JSON parse failures on error responses
+    }
+    throw new Error(message);
+  }
+  return (await res.json()) as T;
+}
+
+export async function checkHealth(): Promise<HealthStatus> {
+  const res = await fetch(`${API_BASE_URL}/health`, {
+    method: "GET",
+    cache: "no-store",
+  });
+  return handleResponse<HealthStatus>(res);
+}
+
+export async function parseResumeFile(
+  file: File
+): Promise<ParseResumeResponse> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const res = await fetch(`${API_BASE_URL}/api/parse-resume`, {
+    method: "POST",
+    body: formData,
+  });
+  return handleResponse<ParseResumeResponse>(res);
+}
+
+export async function analyzeJD(
+  jobDescription: string
+): Promise<JDAnalysisResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/analyze-jd`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ job_description: jobDescription }),
+  });
+  return handleResponse<JDAnalysisResponse>(res);
+}
+
+export async function matchProfileToJD(
+  profile: CandidateProfile,
+  jobDescription: string
+): Promise<MatchGapReport> {
+  const res = await fetch(`${API_BASE_URL}/api/match-profile-jd`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      profile,
+      job_description: jobDescription,
+    }),
+  });
+  return handleResponse<MatchGapReport>(res);
+}
+
+export async function tailorResume(
+  request: TailorResumeRequest
+): Promise<TailorResumeResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/tailor-resume`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  return handleResponse<TailorResumeResponse>(res);
+}

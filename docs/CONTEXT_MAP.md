@@ -1,6 +1,6 @@
 # Zume — Visual Context Map
 
-Last updated: 2026-11-29 (Phase 1)
+Last updated: 2026-11-29 (Phase 3)
 
 ## 1. Project Vision & Locked Decisions
 
@@ -49,36 +49,32 @@ flowchart TD
 ### Backend (`backend/`)
 | File | Current Role & Status | Upcoming Phase Action |
 |---|---|---|
-| `backend/app/main.py` | FastAPI app (`POST /api/parse-resume`, `POST /api/validate-resume`, `/health`, plus legacy `/extract_resume`, `/analyze_job_description`, `/match_resume_job`). | Phase 2: Add upgraded local JD/gap endpoints and single-call Gemini `/api/tailor-resume`. |
-| `backend/app/models.py` | Pydantic models including `CandidateProfile`, `PersonalInfo`, `ExperienceEntry`, `EducationEntry`, `ProjectEntry`, `CertificationEntry`, `CustomSection`, `ParseResumeResponse`, plus legacy models. | Phase 2: Add `JDAnalysis`, `GapReport`, `TailorRequest`, `TailorResponse`. |
-| `backend/app/resume_parser.py` | Upgraded local multi-format parser (`PDF` via `pdfplumber`, `DOCX` via `python-docx` paragraph+table traversal, `TXT`). Zero NLTK/Gemini calls; strict non-fabrication + `raw_text` fallback. | Complete (Phase 1). |
+| `backend/app/main.py` | FastAPI app (`POST /api/parse-resume`, `POST /api/validate-resume`, `POST /api/analyze-jd`, `POST /api/match-profile-jd`, `POST /api/tailor-resume`, `/health`, plus legacy endpoints). | Complete through Phase 2. |
+| `backend/app/models.py` | Pydantic models including `CandidateProfile`, `ParseResumeResponse`, `JDAnalysisResponse`, `MatchGapReport`, `TailorResumeRequest`, `TailorResumeResponse`, `VerificationReport`. | Complete through Phase 2. |
+| `backend/app/resume_parser.py` | Upgraded local multi-format parser (`PDF`, `DOCX` paragraphs+tables, `TXT`). Zero AI calls; strict non-fabrication + `raw_text` fallback. | Complete (Phase 1). |
+| `backend/app/jd_analyzer.py` | Local JD analyzer (`0` Gemini calls) with 100+ skill/alias taxonomy, section splitting (`required`/`preferred`/`responsibilities`), years & degree extraction. | Complete (Phase 2). |
+| `backend/app/match_engine.py` | Local Match & Gap Engine (`0` Gemini calls) computing matched evidence locations, missing skill gaps, merged experience years, education alignment, and ATS checks. | Complete (Phase 2). |
+| `backend/app/gemini_tailor.py` | Single-call Gemini tailoring service (`gemini-3.5-flash-lite` default, 30s timeout, SHA-256 LRU cache) + local anti-hallucination verifier locking immutable fields and stripping/flagging unverified additions. | Complete (Phase 2). |
 | `backend/app/requirements.txt` | Python 3.14 dependencies (`fastapi`, `pdfplumber`, `python-docx`, `phonenumbers`, `google-genai`; NLTK/TextBlob removed in Phase 1). | — |
 | `backend/app/dev-requirements.txt` | Includes `-r requirements.txt` and `pytest>=8.0.0`. | — |
-| `backend/app/tests/test_main.py`, `test_parser.py` | 14 passing tests covering health/validation, PDF/DOCX/TXT parsing, table DOCX extraction, strict non-fabrication, and scanned-PDF warnings. | Expand in Phase 2 with JD/gap and anti-hallucination tests. |
-| `backend/.env` | Contains `GEMINI_API_KEY` (uncommented in Phase 0) and empty `OPENAI_API_KEY`. Never commit or print values. | — |
+| `backend/app/tests/test_main.py`, `test_parser.py`, `test_phase2.py` | 19 passing offline tests + 1 live `gemini-3.5-flash-lite` grounding test (`RUN_LIVE_GEMINI_TESTS=1`). | Expand with E2E verification in Phases 3–4. |
+| `backend/.env` | Contains verified working `GEMINI_API_KEY` (`gemini-3.5-flash-lite` tested live). Never commit or print values. | — |
 | `backend/app/nltk_data/` | Local NLTK corpora (`corpora/`). | Verify/load offline in Phase 1 if needed. |
 
 ### Frontend (`frontend/`)
 | File | Current Role & Status | Upcoming Phase Action |
 |---|---|---|
-| `frontend/app/layout.tsx` | Root layout with `Inter`, `Navbar`, `Footer`, `AuthProvider`, `Toaster`. | Phase 3: Editorial typography/palette + streamlined studio shell. |
-| `frontend/app/page.tsx` | Generic SaaS landing page with broken `/placeholder.svg` refs. | Phase 3: Replace with direct entry or tailored studio entry per Editorial Split-Studio design. |
-| `frontend/app/globals.css` | Tailwind + ProseMirror styles. | Phase 3–4: Add Editorial Split-Studio tokens and `@media print` vector PDF rules. |
-| `frontend/app/resume-builder/page.tsx` | Main builder page with `localStorage` persistence, drag/drop, and mocked JD analysis. `onExtractPersonalDetails` not wired. | Phase 3: Rebuild into cohesive 3-step Editorial Split-Studio wired to real FastAPI backend. |
-| `frontend/app/resume-builder/lib/defaultData.ts` | Default sample sections and personal details. | Phase 3: Align with `CandidateProfile` schema and clean empty/sample starter state. |
-| `frontend/lib/types.ts` | TS interfaces (`PersonalDetailsType`, `ResumeSection`, `ResumeData`). | Phase 3: Expand to match backend `CandidateProfile`, `JDAnalysis`, `GapReport`, `TailoredResume`. |
-| `frontend/components/resume-builder/resume-upload.tsx` | **MOCK**: hardcoded "John Doe" extraction. | Phase 3: Wire to real backend resume parser (`PDF/DOCX/TXT`). |
-| `frontend/components/resume-builder/resume-rating.tsx` | **MOCK**: random `70–99%` score & generic bullets. | Phase 3: Replace with real local live Match & Gap Engine panel. |
-| `frontend/components/resume-builder/personal-details.tsx` | **BUG**: `useState(initialDetails)` does not sync when parent `initialDetails` updates. | Phase 3: Fix controlled/synced state. |
-| `frontend/components/resume-builder/resume-section.tsx` | **BUG**: `useState(content)` does not sync when parent `content` updates. | Phase 3: Fix controlled/synced state. |
-| `frontend/components/resume-builder/resume-preview.tsx` | HTML preview applying `resumeTemplates` styles via DOM ref. | Phase 3–4: Upgrade templates + print-safe layout. |
-| `frontend/components/resume-builder/rich-text-editor.tsx` | TipTap editor (bold, italic, lists, highlight, link). | Phase 3: Keep/refine inside studio editor. |
-| `frontend/components/resume-builder/template-selector.tsx` | Modal choosing `modern`, `classic`, or `minimal` (uses `/placeholder.svg`). | Phase 3: Replace broken placeholders with live mini previews. |
-| `frontend/components/resume-builder/image-upload.tsx` | Client-side base64 profile photo uploader (2MB limit). | Phase 3: Integrate cleanly (optional photo toggle). |
-| `frontend/components/resume-templates.tsx` | Template style definitions (`modern`, `classic`, `minimal`). | Phase 3–4: Refine ATS-clean typographic templates. |
-| `frontend/components/auth-provider.tsx`, `navbar.tsx`, `app/auth/*` | Mock `localStorage` auth + broken `/dashboard` link + Next 15 `useSearchParams` Suspense issue. | Phase 3: Remove fake auth gate from PDF/builder flow. |
-| `frontend/app/actions/generate-pdf.ts`, `app/api/download/[filename]/route.ts` | **MOCK**: returns hardcoded 1-line `"Zume Resume"` PDF; Next 15 `params` type issue. | Phase 4: Replace with `@media print` vector PDF export. |
-| `frontend/components/hero-3d.tsx` | Unused Three.js component. | Phase 3: Remove or keep unused out of main bundle. |
+| `frontend/app/layout.tsx` | Root layout with `Newsreader`, `Plus_Jakarta_Sans`, `JetBrains_Mono`, archival stone background, and `Toaster`. | Complete (Phase 3). |
+| `frontend/app/page.tsx` | Direct entry into `<StudioWorkspace />` (3-step Editorial Split-Studio). | Complete (Phase 3). |
+| `frontend/app/resume-builder/page.tsx` | Redirects cleanly (`307`) to `/`. | Complete (Phase 3). |
+| `frontend/app/globals.css` | Editorial Atelier theme variables + `@media print` foundation for `.resume-print-sheet`. | Phase 4: Verify & polish print pagination/ATS PDF output. |
+| `frontend/lib/types.ts`, `frontend/lib/samples.ts` | Canonical TS interfaces matching `backend/app/models.py` + `EMPTY_PROFILE` & opt-in `SAMPLE_PROFILE`/`SAMPLE_JD`. | Complete (Phase 3). |
+| `frontend/lib/api.ts` | Typed FastAPI client (`checkHealth`, `parseResumeFile`, `analyzeJD`, `matchProfileToJD`, `tailorResume`). | Complete (Phase 3). |
+| `frontend/components/studio/studio-workspace.tsx` | Main Split-Studio shell with `localStorage` (`zume-studio-v2`) persistence, live API health badge, template switcher, `Original`/`Tailored` preview toggle, and `window.print()` trigger. | Phase 4: Vector PDF polish & verification. |
+| `frontend/components/studio/profile-step.tsx` | Step `01` — local `.pdf`/`.docx`/`.txt` uploader (`0` AI calls), raw-text inspector, and strictly controlled editors for all profile sections. | Complete (Phase 3). |
+| `frontend/components/studio/jd-gap-step.tsx` | Step `02` — live debounced local Match & Gap Dossier (`0` AI calls), honest missing-skill gaps with opt-in `+ I have this`, ATS checks, and single-call Gemini trigger. | Complete (Phase 3). |
+| `frontend/components/studio/tailor-review-step.tsx` | Step `03` — grounding verification banner, Before/After score delta, transparent change rationale cards, inline copy refinement, and adopt-into-profile button. | Complete (Phase 3). |
+| `frontend/components/studio/resume-sheet.tsx` | Pure structured US-Letter paper renderer supporting `editorial`, `executive`, and `minimal` ATS-clean templates (zero `dangerouslySetInnerHTML`). | Phase 4: Print & PDF text-extractability verification. |
 
 ---
 

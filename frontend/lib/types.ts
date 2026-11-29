@@ -1,29 +1,159 @@
-export interface PersonalDetailsType {
+export interface PersonalInfo {
   name: string;
-  position: string;
+  headline: string;
   email: string;
   phone: string;
   location: string;
   linkedin: string;
-  github?: string;
+  github: string;
+  website: string;
 }
 
-export interface ResumeSection {
+export interface ExperienceEntry {
+  id: string;
+  position: string;
+  company: string;
+  location: string;
+  duration: string;
+  bullets: string[];
+}
+
+export interface EducationEntry {
+  id: string;
+  institution: string;
+  degree: string;
+  field: string;
+  duration: string;
+  gpa: string;
+  highlights: string[];
+}
+
+export interface ProjectEntry {
+  id: string;
+  name: string;
+  role: string;
+  duration: string;
+  url: string;
+  technologies: string[];
+  bullets: string[];
+}
+
+export interface CertificationEntry {
+  name: string;
+  issuer: string;
+  date: string;
+}
+
+export interface CustomSection {
   id: string;
   title: string;
-  content: string;
-  order: number;
-  type?: string;
+  items: string[];
+  raw_text: string;
 }
 
-export interface JobDescription {
-  text: string;
+export interface CandidateProfile {
+  personal: PersonalInfo;
+  summary: string;
+  experience: ExperienceEntry[];
+  education: EducationEntry[];
+  projects: ProjectEntry[];
+  skills: string[];
+  certifications: CertificationEntry[];
+  languages: string[];
+  custom_sections: CustomSection[];
+}
+
+export interface ParseResumeResponse {
+  profile: CandidateProfile;
+  raw_text: string;
+  source_format: string;
+  detected_sections: string[];
+  confidence_score: number;
+  warnings: string[];
+}
+
+export interface JDAnalysisResponse {
+  role_title: string;
+  required_skills: string[];
+  preferred_skills: string[];
+  responsibilities: string[];
+  qualifications: string[];
   keywords: string[];
+  min_years_experience: number | null;
+  education_requirement: string;
 }
 
-export interface ResumeData {
-  personalDetails: PersonalDetailsType;
-  sections: ResumeSection[];
-  templateId: string;
-  profileImage?: string | null;
+export interface SkillMatch {
+  skill: string;
+  evidence_locations: string[];
+}
+
+export interface ATSCheck {
+  id: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface MatchGapReport {
+  overall_score: number;
+  required_match_ratio: number;
+  matched_required_skills: SkillMatch[];
+  missing_required_skills: string[];
+  matched_preferred_skills: SkillMatch[];
+  missing_preferred_skills: string[];
+  estimated_years_experience: number;
+  experience_alignment: string;
+  education_alignment: string;
+  ats_checks: ATSCheck[];
+  summary: string;
+  jd_analysis: JDAnalysisResponse;
+}
+
+export interface TailorChange {
+  section: string;
+  entry_id: string;
+  reason: string;
+  before: string;
+  after: string;
+}
+
+export interface VerificationReport {
+  passed: boolean;
+  blocked_additions: string[];
+  warnings: string[];
+}
+
+export interface TailorResumeRequest {
+  profile: CandidateProfile;
+  job_description: string;
+  focus_notes?: string;
+  force_refresh?: boolean;
+}
+
+export interface TailorResumeResponse {
+  tailored_profile: CandidateProfile;
+  changes: TailorChange[];
+  before_match: MatchGapReport;
+  after_match: MatchGapReport;
+  verification: VerificationReport;
+  model_used: string;
+  cached: boolean;
+}
+
+export type TemplateId = "editorial" | "executive" | "minimal";
+
+export type StudioStep = "profile" | "jd" | "tailor";
+
+export function isProfileEmpty(profile: CandidateProfile): boolean {
+  const p = profile.personal;
+  return (
+    !p.name.trim() &&
+    !p.email.trim() &&
+    !profile.summary.trim() &&
+    profile.experience.length === 0 &&
+    profile.education.length === 0 &&
+    profile.projects.length === 0 &&
+    profile.skills.length === 0
+  );
 }

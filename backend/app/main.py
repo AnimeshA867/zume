@@ -8,8 +8,21 @@ from models import (
     WorkExperience,
     Education,
     ParseResumeResponse,
+    AnalyzeJDRequest,
+    JDAnalysisResponse,
+    MatchProfileRequest,
+    MatchGapReport,
+    TailorResumeRequest,
+    TailorResumeResponse,
 )
 from resume_parser import ResumeParser
+from jd_analyzer import analyze_job_description_local
+from match_engine import match_profile_to_jd
+from gemini_tailor import (
+    ConfigurationError,
+    GeminiTailorService,
+    RateLimitError,
+)
 import os
 from pathlib import Path
 from dotenv import load_dotenv
@@ -41,8 +54,9 @@ app.add_middleware(
 
 messages_list: dict[int, MsgPayload] = {}
 
-# Initialize resume parser
+# Initialize resume parser and Gemini tailor service
 resume_parser = ResumeParser()
+tailor_service = GeminiTailorService()
 
 @app.get("/")
 def root() -> dict[str, str]:
@@ -125,6 +139,38 @@ async def validate_resume_api(file: UploadFile = File(...)) -> Dict[str, Any]:
             "suggestions": ["Please compress or reduce the file size."],
         }
     return {"valid": True, "errors": [], "suggestions": []}
+
+
+@app.post("/api/analyze-jd", response_model=JDAnalysisResponse)
+async def analyze_jd_api(payload: AnalyzeJDRequest) -> JDAnalysisResponse:
+    """Analyze a job description locally with zero Gemini API calls."""
+    if not payload.job_description.strip():
+        raise HTTPException(status_code=400, detail="Job description cannot be empty.")
+    return analyze_job_description_local(payload.job_description)
+
+
+@app.post("/api/match-profile-jd", response_model=MatchGapReport)
+async def match_profile_jd_api(payload: MatchProfileRequest) -> MatchGapReport:
+    """Compute match score, skill evidence, and honest gaps locally (0 Gemini calls)."""
+    if not payload.job_description.strip():
+        raise HTTPException(status_code=400, detail="Job description cannot be empty.")
+    return match_profile_to_jd(payload.profile, payload.job_description)
+
+
+@app.post("/api/tailor-resume", response_model=TailorResumeResponse)
+async def tailor_resume_api(payload: TailorResumeRequest) -> TailorResumeResponse:
+    """Tailor a verified CandidateProfile to a JD using 1 cached Gemini call + local guardrail."""
+    try:
+        return tailor_service.tailor(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except ConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except RateLimitError as exc:
+        raise HTTPException(status_code=429, detail=str(exc))
+    except Exception as exc:
+        logger.error(f"Error tailoring resume: {exc}")
+        raise HTTPException(status_code=500, detail=f"Failed to tailor resume: {exc}")
 
 
 @app.post("/extract_resume")

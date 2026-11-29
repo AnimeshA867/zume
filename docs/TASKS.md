@@ -23,24 +23,24 @@ Last updated: 2026-11-29
 - [x] **Gate**: Report Phase 1 test results and ask user before starting Phase 2
 
 ## Phase 2 — Local JD Analyzer, Live Match/Gap Engine & Single-Call Gemini Tailor
-- [ ] Build local JD Analyzer (`POST /api/analyze-jd`) with section detection, skill/alias taxonomy, and requirement phrase extraction (`0` Gemini calls)
-- [ ] Build local Match & Gap Engine (`POST /api/match-profile-jd`) computing matched skills, missing gaps, experience/education checks (`0` Gemini calls)
-- [ ] Build single-call Gemini Tailoring endpoint (`POST /api/tailor-resume`) with:
-  - Strict prompt forbidding fabricated companies, dates, degrees, skills, or metrics
-  - Input-hash cache to preserve Gemini free-tier quota
-  - Rate-limit/retry handling
+- [x] Build local JD Analyzer (`POST /api/analyze-jd`) with section detection, skill/alias taxonomy, and requirement phrase extraction (`0` Gemini calls)
+- [x] Build local Match & Gap Engine (`POST /api/match-profile-jd`) computing matched skills, missing gaps, experience/education checks, and ATS checks (`0` Gemini calls)
+- [x] Build single-call Gemini Tailoring endpoint (`POST /api/tailor-resume`) with:
+  - Strict prompt + restricted schema forbidding fabricated companies, dates, degrees, skills, or metrics
+  - Input-hash LRU cache to preserve Gemini free-tier quota
+  - Rate-limit/retry handling + 30s HTTP timeout (`gemini-3.5-flash-lite` default)
   - Local Anti-Hallucination Verifier checking tailored output against original `CandidateProfile`
-- [ ] **Test**: Unit tests for local JD/gap engine, cache hit behavior, anti-hallucination verifier, and live Gemini tailoring test
-- [ ] **Gate**: Report Phase 2 test results and ask user before starting Phase 3
+- [x] **Test**: Unit tests (`test_phase2.py`) for local JD/gap engine, cache hit behavior, anti-hallucination verifier, and live `gemini-3.5-flash-lite` grounding test
+- [x] **Gate**: Report Phase 2 test results and ask user before starting Phase 3
 
 ## Phase 3 — Editorial Split-Studio UI/UX & Full Integration
-- [ ] Design & implement cohesive **Editorial Split-Studio** aesthetic (paper-and-ink palette, refined typography, 3-step studio: `Profile -> JD & Gaps -> Tailored Resume & PDF`)
-- [ ] Remove fake `localStorage` auth gate and broken placeholder assets/links
-- [ ] Fix `PersonalDetails` and `ResumeSection` prop-to-state sync bugs
-- [ ] Replace mock `ResumeUpload` and `ResumeRating` with real backend integration + live local Gap panel
-- [ ] Add transparent Tailored Review mode (diff/change rationale + honest Gap prompts + editable sections)
-- [ ] **Test**: TypeScript, ESLint, `npm run build`, and end-to-end flow verification
-- [ ] **Gate**: Report Phase 3 results and ask user before starting Phase 4
+- [x] Design & implement cohesive **Editorial Split-Studio** aesthetic (paper-and-ink palette, `Newsreader`/`Plus Jakarta Sans`/`JetBrains Mono`, 3-step studio: `Profile -> Role & Gaps -> Tailored`)
+- [x] Remove fake `localStorage` auth gate, mock PDF downloader, and broken placeholder assets/links
+- [x] Fix prop-to-state sync bugs via strictly controlled structured editors (`profile-step.tsx`)
+- [x] Replace mock `ResumeUpload` and `ResumeRating` with real FastAPI integration + live local Gap panel
+- [x] Add transparent Tailored Review mode (grounding verification banner, change rationale, inline copy refinement, Original/Tailored preview toggle)
+- [x] **Test**: TypeScript, ESLint (`npm run lint`), `npm run build`, backend `pytest`, and live HTTP smoke test
+- [x] **Gate**: Report Phase 3 results and ask user before starting Phase 4
 
 ## Phase 4 — Print-Grade Vector PDF Export & Final Polish
 - [ ] Replace mock PDF downloader (`generate-pdf.ts` / `/api/download/[filename]`) with `@media print` vector PDF export & print-clean resume templates
@@ -51,6 +51,14 @@ Last updated: 2026-11-29
 ---
 
 ## Phase Test & Verification Log
+- **Phase 3 (2026-11-29)**:
+  - `cd frontend && npm run lint && npm run build` → **exit 0** (`✔ No ESLint warnings or errors`, `✓ Compiled successfully in 17.0s`, `✓ Linting and checking validity of types`, static routes `/` and `/resume-builder` built).
+  - `PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests -v` → **19 passed, 1 skipped in 0.90s**.
+  - Live HTTP smoke test (`uvicorn` `:8000` + `next start` `:3000`): `GET /health` → `{"status":"ok","gemini_configured":true}`, `GET /` → `200 OK`, `GET /resume-builder` → `307 Temporary Redirect` to `/`.
+- **Phase 2 (2026-11-29)**:
+  - Verified updated `GEMINI_API_KEY` (`21` Gemini models accessible; `gemini-3.5-flash-lite` responded in 1.46s and selected as default with 30s timeout).
+  - `RUN_LIVE_GEMINI_TESTS=1 PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests/test_phase2.py -k test_live_gemini_tailoring_grounded -v` → **1 passed in 2.23s** (confirmed grounded tailoring kept `Kubernetes` and `Rust` out of tailored skills and listed in `missing_required_skills`).
+  - `PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests -v` → **19 passed, 1 skipped in 1.13s** (all Phase 0, 1, and offline Phase 2 tests green).
 - **Phase 1 (2026-11-29)**:
   - Removed legacy `resume_parser_old.py` and `resume_parser_no_spacy.py`; removed NLTK/TextBlob dependency from `requirements.txt`.
   - `PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests -v` → **14 passed in 0.56s** (6 in `test_main.py`, 8 in `test_parser.py` covering full TXT resume, real PDF upload, DOCX with table layout, strict no-fabrication on sparse resume, bullet keyword boundary safety, scanned-empty PDF warning, invalid/empty file rejection, and legacy `/extract_resume`).
