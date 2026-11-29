@@ -1,6 +1,6 @@
 # Zume — Visual Context Map
 
-Last updated: 2026-11-29 (Phase 0)
+Last updated: 2026-11-29 (Phase 1)
 
 ## 1. Project Vision & Locked Decisions
 
@@ -49,14 +49,12 @@ flowchart TD
 ### Backend (`backend/`)
 | File | Current Role & Status | Upcoming Phase Action |
 |---|---|---|
-| `backend/app/main.py` | FastAPI app (`extract_resume`, `analyze_job_description`, `match_resume_job`, `validate_resume`, `/health`). Fixed missing `WorkExperience`/`Education` import in Phase 0. | Phase 1–2: Add multi-format parsing endpoint, upgraded local JD/gap endpoints, and single-call Gemini `/api/tailor-resume`. |
-| `backend/app/models.py` | Pydantic models (`ResumeInfo`, `ContactInfo`, `WorkExperience`, `Education`, `ResumeSection`, `JobDescriptionAnalysis`, `ResumeAnalysisResult`). | Phase 1–2: Add structured `CandidateProfile`, `ProjectEntry`, `GapReport`, `TailorRequest`, `TailorResponse`. |
-| `backend/app/resume_parser.py` | PDF-only `pdfplumber` + regex/NLTK parser. | Phase 1: Upgrade to multi-format (PDF/DOCX/TXT) local parser with better section/entry heuristics & raw-text fallback. |
-| `backend/app/resume_parser_no_spacy.py` | Legacy duplicate of `resume_parser.py`. | Phase 1: Confirm removal/cleanup with user. |
-| `backend/app/resume_parser_old.py` | Legacy spaCy parser draft (unused). | Phase 1: Confirm removal/cleanup with user. |
-| `backend/app/requirements.txt` | Updated in Phase 0 for Python 3.14 + `google-genai`. | — |
+| `backend/app/main.py` | FastAPI app (`POST /api/parse-resume`, `POST /api/validate-resume`, `/health`, plus legacy `/extract_resume`, `/analyze_job_description`, `/match_resume_job`). | Phase 2: Add upgraded local JD/gap endpoints and single-call Gemini `/api/tailor-resume`. |
+| `backend/app/models.py` | Pydantic models including `CandidateProfile`, `PersonalInfo`, `ExperienceEntry`, `EducationEntry`, `ProjectEntry`, `CertificationEntry`, `CustomSection`, `ParseResumeResponse`, plus legacy models. | Phase 2: Add `JDAnalysis`, `GapReport`, `TailorRequest`, `TailorResponse`. |
+| `backend/app/resume_parser.py` | Upgraded local multi-format parser (`PDF` via `pdfplumber`, `DOCX` via `python-docx` paragraph+table traversal, `TXT`). Zero NLTK/Gemini calls; strict non-fabrication + `raw_text` fallback. | Complete (Phase 1). |
+| `backend/app/requirements.txt` | Python 3.14 dependencies (`fastapi`, `pdfplumber`, `python-docx`, `phonenumbers`, `google-genai`; NLTK/TextBlob removed in Phase 1). | — |
 | `backend/app/dev-requirements.txt` | Includes `-r requirements.txt` and `pytest>=8.0.0`. | — |
-| `backend/app/tests/test_main.py` | Phase 0 baseline API tests. | Expand per phase with parser, JD/gap, and anti-hallucination tests. |
+| `backend/app/tests/test_main.py`, `test_parser.py` | 14 passing tests covering health/validation, PDF/DOCX/TXT parsing, table DOCX extraction, strict non-fabrication, and scanned-PDF warnings. | Expand in Phase 2 with JD/gap and anti-hallucination tests. |
 | `backend/.env` | Contains `GEMINI_API_KEY` (uncommented in Phase 0) and empty `OPENAI_API_KEY`. Never commit or print values. | — |
 | `backend/app/nltk_data/` | Local NLTK corpora (`corpora/`). | Verify/load offline in Phase 1 if needed. |
 

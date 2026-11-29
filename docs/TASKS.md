@@ -15,12 +15,12 @@ Last updated: 2026-11-29
 - [x] **Gate**: Report Phase 0 results and ask user before starting Phase 1
 
 ## Phase 1 — Upgraded Local Multi-Format Resume Parser & Profile Schema
-- [ ] Define `CandidateProfile` & structured schemas in `backend/app/models.py` (personal, summary, experience, education, projects, skills, certifications, languages, raw fallback)
-- [ ] Upgrade `backend/app/resume_parser.py` to support PDF (`pdfplumber`), DOCX (`python-docx`), and TXT locally (`0` Gemini calls) with strict non-fabrication guarantees
-- [ ] Clean up legacy parser duplicates (`resume_parser_old.py`, `resume_parser_no_spacy.py`) after user confirmation
-- [ ] Add `POST /api/parse-resume` returning structured profile + confidence + unparsed raw fallback text
-- [ ] **Test**: Unit & integration tests using PDF, DOCX, and TXT fixtures + empty/malformed edge cases
-- [ ] **Gate**: Report Phase 1 test results and ask user before starting Phase 2
+- [x] Define `CandidateProfile` & structured schemas in `backend/app/models.py` (personal, summary, experience, education, projects, skills, certifications, languages, custom_sections, raw fallback)
+- [x] Upgrade `backend/app/resume_parser.py` to support PDF (`pdfplumber`), DOCX (`python-docx` paragraphs + tables), and TXT locally (`0` Gemini calls) with strict non-fabrication guarantees
+- [x] Clean up legacy parser duplicates (`resume_parser_old.py`, `resume_parser_no_spacy.py`)
+- [x] Add `POST /api/parse-resume` & `POST /api/validate-resume` returning structured profile + confidence + raw fallback text + warnings
+- [x] **Test**: Unit & integration tests (`backend/app/tests/test_parser.py`) using PDF, DOCX, and TXT fixtures + empty/scanned/sparse edge cases
+- [x] **Gate**: Report Phase 1 test results and ask user before starting Phase 2
 
 ## Phase 2 — Local JD Analyzer, Live Match/Gap Engine & Single-Call Gemini Tailor
 - [ ] Build local JD Analyzer (`POST /api/analyze-jd`) with section detection, skill/alias taxonomy, and requirement phrase extraction (`0` Gemini calls)
@@ -51,6 +51,9 @@ Last updated: 2026-11-29
 ---
 
 ## Phase Test & Verification Log
+- **Phase 1 (2026-11-29)**:
+  - Removed legacy `resume_parser_old.py` and `resume_parser_no_spacy.py`; removed NLTK/TextBlob dependency from `requirements.txt`.
+  - `PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests -v` → **14 passed in 0.56s** (6 in `test_main.py`, 8 in `test_parser.py` covering full TXT resume, real PDF upload, DOCX with table layout, strict no-fabrication on sparse resume, bullet keyword boundary safety, scanned-empty PDF warning, invalid/empty file rejection, and legacy `/extract_resume`).
 - **Phase 0 (2026-11-29)**:
   - `PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests/test_main.py -v` → **6 passed in 8.59s** (`test_home_route`, `test_about_route`, `test_health_route`, `test_validate_resume_rejects_non_pdf`, `test_validate_resume_accepts_pdf`, `test_analyze_job_description`).
   - Gemini key check (`google.genai.Client(api_key=...).models.list()`) → Reached `generativelanguage.googleapis.com` and returned `400 INVALID_ARGUMENT` (`API_KEY_INVALID`). User needs to replace `GEMINI_API_KEY` in `backend/.env` with a valid Gemini Free Tier key before Phase 2.

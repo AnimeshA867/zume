@@ -7,6 +7,7 @@ from models import (
     ResumeAnalysisResult,
     WorkExperience,
     Education,
+    ParseResumeResponse,
 )
 from resume_parser import ResumeParser
 import os
@@ -16,6 +17,9 @@ import json
 from typing import List, Dict, Any
 import logging
 import re
+
+MAX_RESUME_BYTES = 10 * 1024 * 1024  # 10MB
+SUPPORTED_EXTENSIONS = (".pdf", ".docx", ".txt")
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -68,35 +72,83 @@ def add_msg(msg_name: str) -> dict[str, MsgPayload]:
 def message_items() -> dict[str, dict[int, MsgPayload]]:
     return {"messages:": messages_list}
 
+@app.post("/api/parse-resume", response_model=ParseResumeResponse)
+async def parse_resume_api(file: UploadFile = File(...)) -> ParseResumeResponse:
+    """Parse an uploaded resume (PDF, DOCX, TXT) locally with zero AI calls."""
+    filename = file.filename or ""
+    if not filename.lower().endswith(SUPPORTED_EXTENSIONS):
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported file format. Supported formats: PDF, DOCX, TXT.",
+        )
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(content) > MAX_RESUME_BYTES:
+        raise HTTPException(status_code=413, detail="File size exceeds 10MB limit.")
+
+    try:
+        logger.info(f"Parsing resume locally: {filename}")
+        return resume_parser.parse_bytes(content, filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.error(f"Error parsing resume {filename}: {exc}")
+        raise HTTPException(
+            status_code=422,
+            detail=f"Could not read resume file: {exc}",
+        )
+
+
+@app.post("/api/validate-resume")
+async def validate_resume_api(file: UploadFile = File(...)) -> Dict[str, Any]:
+    """Validate uploaded resume extension and file size (PDF, DOCX, TXT up to 10MB)."""
+    filename = file.filename or ""
+    if not filename.lower().endswith(SUPPORTED_EXTENSIONS):
+        return {
+            "valid": False,
+            "errors": ["Only PDF, DOCX, and TXT files are supported."],
+            "suggestions": ["Export or save your resume as PDF, DOCX, or TXT."],
+        }
+    content = await file.read()
+    if not content:
+        return {
+            "valid": False,
+            "errors": ["Uploaded file is empty."],
+            "suggestions": ["Please choose a non-empty resume file."],
+        }
+    if len(content) > MAX_RESUME_BYTES:
+        return {
+            "valid": False,
+            "errors": ["File size too large (max 10MB)."],
+            "suggestions": ["Please compress or reduce the file size."],
+        }
+    return {"valid": True, "errors": [], "suggestions": []}
+
+
 @app.post("/extract_resume")
 async def extract_resume(file: UploadFile = File(...)) -> ResumeAnalysisResult:
-    """Extract information from uploaded resume using Python NLP libraries"""
-    file_path = None
+    """Extract information from uploaded resume using local Python parser."""
+    filename = file.filename or ""
     try:
-        # Validate file type
-        if not file.filename.lower().endswith('.pdf'):
-            raise HTTPException(status_code=400, detail="Currently only PDF files are supported")
-        
-        # Save the uploaded file temporarily
+        if not filename.lower().endswith(SUPPORTED_EXTENSIONS):
+            raise HTTPException(
+                status_code=400,
+                detail="Supported formats are PDF, DOCX, and TXT.",
+            )
+
         content = await file.read()
-        file_path = os.path.join(os.getcwd(), f"temp_{file.filename}")
-        with open(file_path, "wb") as temp_file:
-            temp_file.write(content)
-        
-        logger.info(f"Processing resume file: {file.filename}")
-        
-        # Parse the resume using our Python-based parser
-        resume_info = resume_parser.parse_resume(file_path)
-        
-        # Calculate confidence score based on extracted information
-        confidence_score = calculate_confidence_score(resume_info)
-        
+        logger.info(f"Processing resume file: {filename}")
+        parsed = resume_parser.parse_bytes(content, filename)
+        resume_info = resume_parser.to_legacy_resume_info(parsed)
+
         return ResumeAnalysisResult(
             extracted_info=resume_info,
-            confidence_score=confidence_score,
-            processing_errors=[]
+            confidence_score=parsed.confidence_score,
+            processing_errors=parsed.warnings,
         )
-        
+
     except Exception as e:
         logger.error(f"Error processing resume: {str(e)}")
         return ResumeAnalysisResult(
@@ -108,19 +160,11 @@ async def extract_resume(file: UploadFile = File(...)) -> ResumeAnalysisResult:
                 skills=[],
                 languages=[],
                 certifications=[],
-                sections=[]
+                sections=[],
             ),
             confidence_score=0.0,
-            processing_errors=[f"Error processing file: {str(e)}"]
+            processing_errors=[f"Error processing file: {str(e)}"],
         )
-    finally:
-        # Clean up the temporary file
-        if file_path and os.path.exists(file_path):
-            try:
-                os.remove(file_path)
-                logger.info(f"Cleaned up temporary file: {file_path}")
-            except Exception as e:
-                logger.warning(f"Failed to clean up temporary file: {str(e)}")
 
 def calculate_confidence_score(resume_info: ResumeInfo) -> float:
     """Calculate confidence score based on extracted information completeness"""
