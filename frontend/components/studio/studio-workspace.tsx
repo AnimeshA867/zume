@@ -54,7 +54,7 @@ export function StudioWorkspace() {
   const [profile, setProfile] = useState<CandidateProfile>(EMPTY_PROFILE);
   const [parseMeta, setParseMeta] = useState<Pick<
     ParseResumeResponse,
-    "raw_text" | "source_format" | "confidence_score" | "warnings"
+    "raw_text" | "source_format" | "confidence_score" | "warnings" | "ai_verification"
   > | null>(null);
   const [jobDescription, setJobDescription] = useState("");
   const [focusNotes, setFocusNotes] = useState("");
@@ -562,9 +562,16 @@ export function StudioWorkspace() {
                   source_format: parsed.source_format,
                   confidence_score: parsed.confidence_score,
                   warnings: parsed.warnings,
+                  ai_verification: parsed.ai_verification,
                 });
                 setTailorResult(null);
                 setPreviewMode("original");
+              }}
+              onVerified={(nextProfile, verification) => {
+                setProfile(nextProfile);
+                setParseMeta((prev) =>
+                  prev ? { ...prev, ai_verification: verification } : prev
+                );
               }}
               onContinueToJD={() => setStep("jd")}
             />

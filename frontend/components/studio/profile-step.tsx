@@ -10,6 +10,8 @@ import {
   FileUp,
   Loader2,
   Plus,
+  RefreshCw,
+  ShieldCheck,
   Trash2,
   X,
 } from "lucide-react";
@@ -17,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { parseResumeFile } from "@/lib/api";
+import { parseResumeFile, verifyParsedProfile } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import type {
   CandidateProfile,
@@ -33,10 +35,14 @@ interface ProfileStepProps {
   profile: CandidateProfile;
   parseMeta: Pick<
     ParseResumeResponse,
-    "raw_text" | "source_format" | "confidence_score" | "warnings"
+    "raw_text" | "source_format" | "confidence_score" | "warnings" | "ai_verification"
   > | null;
   onChange: (next: CandidateProfile) => void;
   onParsed: (result: ParseResumeResponse) => void;
+  onVerified: (
+    nextProfile: CandidateProfile,
+    verification: NonNullable<ParseResumeResponse["ai_verification"]>
+  ) => void;
   onContinueToJD: () => void;
 }
 
@@ -45,11 +51,14 @@ export function ProfileStep({
   parseMeta,
   onChange,
   onParsed,
+  onVerified,
   onContinueToJD,
 }: ProfileStepProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [verifyWithGemini, setVerifyWithGemini] = useState(true);
   const [showRawText, setShowRawText] = useState(false);
   const [skillInput, setSkillInput] = useState("");
   const [langInput, setLangInput] = useState("");
@@ -65,13 +74,22 @@ export function ProfileStep({
   const handleFile = async (file: File) => {
     setIsParsing(true);
     try {
-      const result = await parseResumeFile(file);
+      const result = await parseResumeFile(file, verifyWithGemini);
       onParsed(result);
+      const aiStatus = result.ai_verification?.status;
       toast({
-        title: "Resume parsed locally",
-        description: `Extracted ${result.source_format.toUpperCase()} content (${Math.round(
-          result.confidence_score
-        )}% profile completeness) with 0 AI calls.`,
+        title:
+          aiStatus === "corrected"
+            ? "Parsed & auto-corrected by Gemini"
+            : aiStatus === "verified"
+            ? "Parsed & verified accurate by Gemini"
+            : "Resume parsed locally",
+        description:
+          aiStatus === "corrected"
+            ? `Fixed ${result.ai_verification?.issues_found.length || 1} extraction issue(s) against your raw text.`
+            : `Extracted ${result.source_format.toUpperCase()} content (${Math.round(
+                result.confidence_score
+              )}% profile completeness).`,
       });
     } catch (err) {
       toast({
@@ -82,6 +100,32 @@ export function ProfileStep({
     } finally {
       setIsParsing(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const handleReverify = async () => {
+    if (!parseMeta?.raw_text) return;
+    setIsVerifying(true);
+    try {
+      const res = await verifyParsedProfile(parseMeta.raw_text, profile, true);
+      onVerified(res.profile, res.verification);
+      toast({
+        title:
+          res.verification.status === "corrected"
+            ? "Profile auto-corrected by Gemini"
+            : "Profile verified accurate",
+        description:
+          res.verification.issues_found[0] ||
+          "All parsed fields match the extracted resume text.",
+      });
+    } catch (err) {
+      toast({
+        title: "Verification failed",
+        description: err instanceof Error ? err.message : "Gemini check failed.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsVerifying(false);
     }
   };
 
@@ -259,7 +303,9 @@ export function ProfileStep({
           {isParsing ? (
             <div className="flex items-center gap-2 text-sm text-[#1E4D3B]">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Parsing locally with zero AI usage...
+              {verifyWithGemini
+                ? "Parsing locally & verifying with Gemini..."
+                : "Parsing locally with zero AI usage..."}
             </div>
           ) : (
             <>
@@ -268,11 +314,74 @@ export function ProfileStep({
                 Drop PDF, DOCX, or TXT here, or click to browse
               </p>
               <p className="mt-1 text-xs text-[#645E55]">
-                Parsed strictly verbatim on your machine — missing fields stay empty.
+                Parsed strictly verbatim — missing fields stay empty.
               </p>
             </>
           )}
         </div>
+
+        <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-[#4C4740]">
+          <input
+            type="checkbox"
+            checked={verifyWithGemini}
+            onChange={(e) => setVerifyWithGemini(e.target.checked)}
+            className="h-3.5 w-3.5 rounded border-[#D5CEC2] accent-[#1E4D3B]"
+          />
+          <span>
+            Verify &amp; auto-correct extraction with Gemini (1 cached call, strict non-fabrication)
+          </span>
+        </label>
+
+        {parseMeta?.ai_verification && (
+          <div
+            className={`mt-3 rounded-md border p-3 text-xs ${
+              parseMeta.ai_verification.status === "verified" ||
+              parseMeta.ai_verification.status === "corrected"
+                ? "border-[#CBE3D6] bg-[#EBF5F0] text-[#1E4D3B]"
+                : "border-[#F3D8B6] bg-[#FDF4E7] text-[#92400E]"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-medium">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {parseMeta.ai_verification.status === "verified"
+                    ? "Verified accurate by Gemini"
+                    : parseMeta.ai_verification.status === "corrected"
+                    ? `Auto-corrected by Gemini (${parseMeta.ai_verification.issues_found.length} fix(es))`
+                    : "Local parse kept"}
+                </span>
+                {parseMeta.ai_verification.cached && (
+                  <span className="font-mono-label rounded bg-white/80 px-1.5 py-0.5 text-[10px]">
+                    cached
+                  </span>
+                )}
+              </div>
+              {parseMeta.raw_text && (
+                <button
+                  type="button"
+                  disabled={isVerifying}
+                  onClick={() => void handleReverify()}
+                  className="inline-flex items-center gap-1 rounded bg-white/80 px-2 py-0.5 text-[11px] font-medium hover:bg-white disabled:opacity-60"
+                >
+                  {isVerifying ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3 w-3" />
+                  )}
+                  Re-verify
+                </button>
+              )}
+            </div>
+            {parseMeta.ai_verification.issues_found.length > 0 && (
+              <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[11px]">
+                {parseMeta.ai_verification.issues_found.map((issue, idx) => (
+                  <li key={idx}>{issue}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         {parseMeta && parseMeta.warnings.length > 0 && (
           <div className="mt-3 rounded-md border border-[#F3D8B6] bg-[#FDF4E7] p-3 text-xs text-[#92400E]">

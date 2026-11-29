@@ -128,6 +128,14 @@ class CandidateProfile(BaseModel):
     custom_sections: List[CustomSection] = Field(default_factory=list)
 
 
+class ParseVerificationMeta(BaseModel):
+    status: str = "skipped"  # verified | corrected | skipped | error
+    is_accurate: bool = True
+    issues_found: List[str] = Field(default_factory=list)
+    model_used: str = ""
+    cached: bool = False
+
+
 class ParseResumeResponse(BaseModel):
     profile: CandidateProfile
     raw_text: str
@@ -135,6 +143,18 @@ class ParseResumeResponse(BaseModel):
     detected_sections: List[str] = Field(default_factory=list)
     confidence_score: float = 0.0
     warnings: List[str] = Field(default_factory=list)
+    ai_verification: Optional[ParseVerificationMeta] = None
+
+
+class VerifyParseRequest(BaseModel):
+    raw_text: str
+    parsed_profile: CandidateProfile
+    force_refresh: bool = False
+
+
+class VerifyParseResponse(BaseModel):
+    profile: CandidateProfile
+    verification: ParseVerificationMeta
 
 
 # --- Phase 2 JD Analysis, Match/Gap Engine & Tailoring Schemas ---

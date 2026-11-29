@@ -3,6 +3,7 @@ import type {
   JDAnalysisResponse,
   MatchGapReport,
   ParseResumeResponse,
+  ParseVerificationMeta,
   SavedApplicationRecord,
   SavedApplicationSummary,
   SavedProfileRecord,
@@ -46,16 +47,40 @@ export async function checkHealth(): Promise<HealthStatus> {
 }
 
 export async function parseResumeFile(
-  file: File
+  file: File,
+  verifyWithGemini = true
 ): Promise<ParseResumeResponse> {
   const formData = new FormData();
   formData.append("file", file);
 
-  const res = await fetch(`${API_BASE_URL}/api/parse-resume`, {
-    method: "POST",
-    body: formData,
-  });
+  const res = await fetch(
+    `${API_BASE_URL}/api/parse-resume?verify_with_gemini=${verifyWithGemini}`,
+    {
+      method: "POST",
+      body: formData,
+    }
+  );
   return handleResponse<ParseResumeResponse>(res);
+}
+
+export async function verifyParsedProfile(
+  rawText: string,
+  parsedProfile: CandidateProfile,
+  forceRefresh = false
+): Promise<{ profile: CandidateProfile; verification: ParseVerificationMeta }> {
+  const res = await fetch(`${API_BASE_URL}/api/verify-parse`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      raw_text: rawText,
+      parsed_profile: parsedProfile,
+      force_refresh: forceRefresh,
+    }),
+  });
+  return handleResponse<{
+    profile: CandidateProfile;
+    verification: ParseVerificationMeta;
+  }>(res);
 }
 
 export async function analyzeJD(

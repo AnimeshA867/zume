@@ -63,6 +63,14 @@ export interface CandidateProfile {
   custom_sections: CustomSection[];
 }
 
+export interface ParseVerificationMeta {
+  status: "verified" | "corrected" | "skipped" | "error";
+  is_accurate: boolean;
+  issues_found: string[];
+  model_used: string;
+  cached: boolean;
+}
+
 export interface ParseResumeResponse {
   profile: CandidateProfile;
   raw_text: string;
@@ -70,6 +78,7 @@ export interface ParseResumeResponse {
   detected_sections: string[];
   confidence_score: number;
   warnings: string[];
+  ai_verification?: ParseVerificationMeta | null;
 }
 
 export interface JDAnalysisResponse {

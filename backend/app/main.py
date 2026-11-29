@@ -20,6 +20,8 @@ from models import (
     SaveApplicationRequest,
     SavedApplicationSummary,
     SavedApplicationRecord,
+    VerifyParseRequest,
+    VerifyParseResponse,
 )
 from resume_parser import ResumeParser
 from jd_analyzer import analyze_job_description_local
@@ -29,6 +31,7 @@ from gemini_tailor import (
     GeminiTailorService,
     RateLimitError,
 )
+from gemini_parse_verifier import GeminiParseVerifier, RedisParseCache
 from storage import PostgresStore, RedisTailorCache, StorageUnavailableError
 import os
 from pathlib import Path
@@ -66,6 +69,7 @@ resume_parser = ResumeParser()
 redis_cache = RedisTailorCache()
 postgres_store = PostgresStore()
 tailor_service = GeminiTailorService(cache=redis_cache)
+parse_verifier = GeminiParseVerifier(cache=RedisParseCache())
 
 @app.get("/")
 def root() -> dict[str, str]:
@@ -98,8 +102,11 @@ def message_items() -> dict[str, dict[int, MsgPayload]]:
     return {"messages:": messages_list}
 
 @app.post("/api/parse-resume", response_model=ParseResumeResponse)
-async def parse_resume_api(file: UploadFile = File(...)) -> ParseResumeResponse:
-    """Parse an uploaded resume (PDF, DOCX, TXT) locally with zero AI calls."""
+async def parse_resume_api(
+    file: UploadFile = File(...),
+    verify_with_gemini: bool = False,
+) -> ParseResumeResponse:
+    """Parse an uploaded resume (PDF, DOCX, TXT) locally, optionally verifying with Gemini."""
     filename = file.filename or ""
     if not filename.lower().endswith(SUPPORTED_EXTENSIONS):
         raise HTTPException(
@@ -115,7 +122,17 @@ async def parse_resume_api(file: UploadFile = File(...)) -> ParseResumeResponse:
 
     try:
         logger.info(f"Parsing resume locally: {filename}")
-        return resume_parser.parse_bytes(content, filename)
+        parsed = resume_parser.parse_bytes(content, filename)
+        if verify_with_gemini and parsed.raw_text.strip():
+            verified = parse_verifier.verify_and_correct(
+                parsed.raw_text, parsed.profile
+            )
+            parsed.profile = verified.profile
+            parsed.confidence_score = resume_parser.calculate_profile_confidence(
+                verified.profile
+            )
+            parsed.ai_verification = verified.verification
+        return parsed
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
@@ -124,6 +141,18 @@ async def parse_resume_api(file: UploadFile = File(...)) -> ParseResumeResponse:
             status_code=422,
             detail=f"Could not read resume file: {exc}",
         )
+
+
+@app.post("/api/verify-parse", response_model=VerifyParseResponse)
+async def verify_parse_api(payload: VerifyParseRequest) -> VerifyParseResponse:
+    """Verify and auto-correct a parsed CandidateProfile against raw extracted resume text."""
+    if not payload.raw_text.strip():
+        raise HTTPException(status_code=400, detail="raw_text cannot be empty.")
+    return parse_verifier.verify_and_correct(
+        payload.raw_text,
+        payload.parsed_profile,
+        force_refresh=payload.force_refresh,
+    )
 
 
 @app.post("/api/validate-resume")
