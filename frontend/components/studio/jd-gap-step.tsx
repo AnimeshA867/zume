@@ -5,6 +5,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Loader2,
+  Mail,
   Plus,
   Sparkles,
 } from "lucide-react";
@@ -28,6 +29,7 @@ interface JDAndGapStepProps {
   onRunLocalMatch: () => Promise<boolean>;
   onAddVerifiedSkill: (skill: string) => void;
   onTailorWithGemini: () => void;
+  onOpenEmail?: () => void;
 }
 
 export function JDAndGapStep({
@@ -44,6 +46,7 @@ export function JDAndGapStep({
   onRunLocalMatch,
   onAddVerifiedSkill,
   onTailorWithGemini,
+  onOpenEmail,
 }: JDAndGapStepProps) {
   const reportRef = useRef<HTMLElement>(null);
   const emptyProfile = isProfileEmpty(profile);
@@ -144,6 +147,27 @@ export function JDAndGapStep({
               </div>
             </div>
           </div>
+
+          {(matchReport.jd_analysis.contact_emails?.length ?? 0) > 0 && onOpenEmail && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#CBE3D6] bg-[#EBF5F0]/70 px-3.5 py-2.5 text-xs">
+              <div className="flex items-center gap-2 text-[#1E4D3B]">
+                <Mail className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Company email detected:{" "}
+                  <strong>{matchReport.jd_analysis.contact_emails![0]}</strong>
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onOpenEmail}
+                className="h-7 bg-white text-xs text-[#1E4D3B]"
+              >
+                Draft Application Email
+              </Button>
+            </div>
+          )}
 
           {/* Experience & Education Alignment */}
           <div className="grid gap-3 sm:grid-cols-2">

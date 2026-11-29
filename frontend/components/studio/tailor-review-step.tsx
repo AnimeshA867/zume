@@ -4,9 +4,11 @@ import React from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  Award,
   BookmarkPlus,
   Check,
   Loader2,
+  Mail,
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
@@ -22,6 +24,8 @@ interface TailorReviewStepProps {
   onRetailorFresh: () => void;
   onAdoptIntoProfile: () => void;
   onSaveApplication: () => void;
+  onOpenRating?: () => void;
+  onOpenEmail?: () => void;
   onGoToJDStep: () => void;
 }
 
@@ -33,6 +37,8 @@ export function TailorReviewStep({
   onRetailorFresh,
   onAdoptIntoProfile,
   onSaveApplication,
+  onOpenRating,
+  onOpenEmail,
   onGoToJDStep,
 }: TailorReviewStepProps) {
   if (!tailorResult) {
@@ -150,6 +156,28 @@ export function TailorReviewStep({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenRating && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenRating}
+              >
+                <Award className="mr-1.5 h-3.5 w-3.5 text-[#1E4D3B]" />
+                Rate Draft
+              </Button>
+            )}
+            {onOpenEmail && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenEmail}
+              >
+                <Mail className="mr-1.5 h-3.5 w-3.5 text-[#1E4D3B]" />
+                Send Email
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"

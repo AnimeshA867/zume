@@ -80,8 +80,10 @@ docker compose down
    - Paste any target job description. Local analysis updates automatically (or click **Analyze Locally** to jump straight to the dossier).
    - Review **Verified Matches**, **Honest Gaps** (only click `+ I have this` if you genuinely possess the skill), and **ATS Readiness Checks**.
    - Click **Tailor with Gemini (1 Call)**.
-3. **Step 03 — Tailored Review & Export PDF**:
+3. **Step 03 — Tailored Review, Rating & Email**:
    - Inspect the **Grounding Verification** banner, `Before → After` match score, and line-by-line rationale cards.
+   - Click **Rate** to view a deterministic 100-point rubric score (`Impact`, `Clarity`, `Structure`, `Skill Evidence`, `Role Alignment`) plus an optional cached Gemini recruiter critique.
+   - Click **Email** (or **Draft Application Email** when a company email is detected in the JD) to draft a grounded email pre-addressed to the company and open it directly in **Gmail** or your **Mail App** with zero SMTP setup.
    - Refine copy inline, click **Save to History** to archive into PostgreSQL (accessible anytime via **History** in the header), choose a template (`Editorial` / `Executive` / `Minimal`) and density (`Std` / `Compact`), and click **Export PDF**.
    - **PDF Print Tip**: In the browser print dialog, choose **Save as PDF** and uncheck **Headers and footers** for a clean ATS-selectable document with clickable links.
 
@@ -144,8 +146,9 @@ npm run build
 | `GET /health` | 0 | Reports API, Gemini key, PostgreSQL, and Redis status |
 | `POST /api/parse-resume?verify_with_gemini=true` | 0–1 (cached) | Parses PDF/DOCX/TXT locally + optional Gemini audit/auto-correction |
 | `POST /api/verify-parse` | 1 (cached) | Re-audits structured profile against `raw_text` |
-| `POST /api/analyze-jd` | 0 | Extracts role title, required/preferred skills, years, degree |
+| `POST /api/analyze-jd` | 0 | Extracts role title, company name, hiring emails, required/preferred skills, years, degree |
 | `POST /api/match-profile-jd` | 0 | Live skill evidence matching, honest gaps & ATS checks |
+| `POST /api/rate-resume` | 0–1 (cached) | Deterministic 100-pt resume rubric + optional cached Gemini recruiter critique |
 | `POST /api/tailor-resume` | 1 (cached) | Single-call grounded tailoring + local anti-hallucination check |
 | `GET/POST/DELETE /api/profiles` | 0 | Save & load base candidate profiles in PostgreSQL |
 | `GET/POST/DELETE /api/applications` | 0 | Archive & reload tailored job applications in PostgreSQL |

@@ -167,6 +167,8 @@ class AnalyzeJDRequest(BaseModel):
 
 class JDAnalysisResponse(BaseModel):
     role_title: str = ""
+    company_name: str = ""
+    contact_emails: List[str] = Field(default_factory=list)
     required_skills: List[str] = Field(default_factory=list)
     preferred_skills: List[str] = Field(default_factory=list)
     responsibilities: List[str] = Field(default_factory=list)
@@ -282,3 +284,40 @@ class SavedApplicationRecord(SavedApplicationSummary):
     job_description: str
     base_profile: CandidateProfile
     tailor_response: TailorResumeResponse
+
+
+# --- Phase 7 Resume Rating & Quality Scorecard Schemas ---
+
+
+class RatingCategory(BaseModel):
+    id: str
+    label: str
+    score: float
+    max_score: float
+    status: str  # strong | fair | weak
+    detail: str
+
+
+class AIRecruiterCritique(BaseModel):
+    verdict: str
+    top_strengths: List[str] = Field(default_factory=list)
+    priority_fixes: List[str] = Field(default_factory=list)
+    model_used: str = ""
+    cached: bool = False
+
+
+class RateResumeRequest(BaseModel):
+    profile: CandidateProfile
+    job_description: str = ""
+    include_ai_critique: bool = False
+    force_refresh: bool = False
+
+
+class RateResumeResponse(BaseModel):
+    overall_score: float
+    grade: str
+    summary: str
+    categories: List[RatingCategory] = Field(default_factory=list)
+    strengths: List[str] = Field(default_factory=list)
+    improvements: List[str] = Field(default_factory=list)
+    ai_critique: Optional[AIRecruiterCritique] = None

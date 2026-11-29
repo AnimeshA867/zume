@@ -22,6 +22,8 @@ from models import (
     SavedApplicationRecord,
     VerifyParseRequest,
     VerifyParseResponse,
+    RateResumeRequest,
+    RateResumeResponse,
 )
 from resume_parser import ResumeParser
 from jd_analyzer import analyze_job_description_local
@@ -32,6 +34,7 @@ from gemini_tailor import (
     RateLimitError,
 )
 from gemini_parse_verifier import GeminiParseVerifier, RedisParseCache
+from resume_rater import GeminiResumeRater, RedisRatingCache
 from storage import PostgresStore, RedisTailorCache, StorageUnavailableError
 import os
 from pathlib import Path
@@ -70,6 +73,7 @@ redis_cache = RedisTailorCache()
 postgres_store = PostgresStore()
 tailor_service = GeminiTailorService(cache=redis_cache)
 parse_verifier = GeminiParseVerifier(cache=RedisParseCache())
+resume_rater = GeminiResumeRater(cache=RedisRatingCache())
 
 @app.get("/")
 def root() -> dict[str, str]:
@@ -211,6 +215,25 @@ async def tailor_resume_api(payload: TailorResumeRequest) -> TailorResumeRespons
     except Exception as exc:
         logger.error(f"Error tailoring resume: {exc}")
         raise HTTPException(status_code=500, detail=f"Failed to tailor resume: {exc}")
+
+
+@app.post("/api/rate-resume", response_model=RateResumeResponse)
+async def rate_resume_api(payload: RateResumeRequest) -> RateResumeResponse:
+    """Rate a CandidateProfile locally (0 AI calls) with optional cached Gemini recruiter critique."""
+    try:
+        return resume_rater.rate(
+            payload.profile,
+            payload.job_description,
+            include_ai_critique=payload.include_ai_critique,
+            force_refresh=payload.force_refresh,
+        )
+    except ConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except RateLimitError as exc:
+        raise HTTPException(status_code=429, detail=str(exc))
+    except Exception as exc:
+        logger.error(f"Error rating resume: {exc}")
+        raise HTTPException(status_code=500, detail=f"Failed to rate resume: {exc}")
 
 
 # --- Phase 5 PostgreSQL Persistence Endpoints ---

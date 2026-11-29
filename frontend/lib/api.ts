@@ -4,6 +4,7 @@ import type {
   MatchGapReport,
   ParseResumeResponse,
   ParseVerificationMeta,
+  RateResumeResponse,
   SavedApplicationRecord,
   SavedApplicationSummary,
   SavedProfileRecord,
@@ -194,4 +195,23 @@ export async function deleteSavedApplication(appId: string): Promise<void> {
     method: "DELETE",
   });
   await handleResponse<{ deleted: boolean }>(res);
+}
+
+export async function rateResume(params: {
+  profile: CandidateProfile;
+  job_description?: string;
+  include_ai_critique?: boolean;
+  force_refresh?: boolean;
+}): Promise<RateResumeResponse> {
+  const res = await fetch(`${API_BASE_URL}/api/rate-resume`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      profile: params.profile,
+      job_description: params.job_description ?? "",
+      include_ai_critique: params.include_ai_critique ?? false,
+      force_refresh: params.force_refresh ?? false,
+    }),
+  });
+  return handleResponse<RateResumeResponse>(res);
 }

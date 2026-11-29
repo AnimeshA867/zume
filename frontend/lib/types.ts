@@ -84,6 +84,8 @@ export interface ParseResumeResponse {
 
 export interface JDAnalysisResponse {
   role_title: string;
+  company_name?: string;
+  contact_emails?: string[];
   required_skills: string[];
   preferred_skills: string[];
   responsibilities: string[];
@@ -181,6 +183,33 @@ export interface SavedApplicationRecord extends SavedApplicationSummary {
   job_description: string;
   base_profile: CandidateProfile;
   tailor_response: TailorResumeResponse;
+}
+
+export interface RatingCategory {
+  id: string;
+  label: string;
+  score: number;
+  max_score: number;
+  status: "strong" | "fair" | "weak" | string;
+  detail: string;
+}
+
+export interface AIRecruiterCritique {
+  verdict: string;
+  top_strengths: string[];
+  priority_fixes: string[];
+  model_used: string;
+  cached: boolean;
+}
+
+export interface RateResumeResponse {
+  overall_score: number;
+  grade: string;
+  summary: string;
+  categories: RatingCategory[];
+  strengths: string[];
+  improvements: string[];
+  ai_critique?: AIRecruiterCritique | null;
 }
 
 export function isProfileEmpty(profile: CandidateProfile): boolean {

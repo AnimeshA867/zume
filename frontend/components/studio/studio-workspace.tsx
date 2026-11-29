@@ -2,8 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  Award,
   Database,
   FileDown,
+  Mail,
   RotateCcw,
   Sparkles,
 } from "lucide-react";
@@ -26,9 +28,11 @@ import {
   type TailorResumeResponse,
   type TemplateId,
 } from "@/lib/types";
+import { EmailComposerDialog } from "./email-composer-dialog";
 import { HistoryDrawer } from "./history-drawer";
 import { JDAndGapStep } from "./jd-gap-step";
 import { ProfileStep } from "./profile-step";
+import { ResumeRatingDialog } from "./resume-rating-dialog";
 import { ResumeSheet } from "./resume-sheet";
 import { TailorReviewStep } from "./tailor-review-step";
 
@@ -76,6 +80,8 @@ export function StudioWorkspace() {
   const [isTailoring, setIsTailoring] = useState(false);
   const [isSavingApplication, setIsSavingApplication] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [ratingOpen, setRatingOpen] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
   const { toast } = useToast();
 
   // Hydrate client state safely after mount
@@ -430,6 +436,38 @@ export function StudioWorkspace() {
               type="button"
               variant="ghost"
               size="sm"
+              onClick={() => setRatingOpen(true)}
+              disabled={isProfileEmpty(activePreviewProfile)}
+              className="h-8 text-xs text-[#4C4740]"
+              title="Rate active resume draft"
+            >
+              <Award className="mr-1.5 h-3.5 w-3.5 text-[#1E4D3B]" />
+              <span className="hidden sm:inline">Rate</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setEmailOpen(true)}
+              className="h-8 text-xs text-[#4C4740]"
+              title={
+                matchReport?.jd_analysis.contact_emails?.length
+                  ? `Draft email to ${matchReport.jd_analysis.contact_emails[0]}`
+                  : "Compose application email"
+              }
+            >
+              <Mail className="mr-1.5 h-3.5 w-3.5 text-[#1E4D3B]" />
+              <span className="hidden sm:inline">Email</span>
+              {(matchReport?.jd_analysis.contact_emails?.length ?? 0) > 0 && (
+                <span className="ml-1.5 h-1.5 w-1.5 rounded-full bg-[#1E4D3B]" />
+              )}
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
               onClick={() => setHistoryOpen(true)}
               className="h-8 text-xs text-[#4C4740]"
               title="Saved profiles and application history"
@@ -611,6 +649,7 @@ export function StudioWorkspace() {
               onRunLocalMatch={handleRunLocalMatch}
               onAddVerifiedSkill={handleAddVerifiedSkill}
               onTailorWithGemini={() => void handleTailor(false)}
+              onOpenEmail={() => setEmailOpen(true)}
             />
           )}
 
@@ -633,6 +672,8 @@ export function StudioWorkspace() {
                 });
               }}
               onSaveApplication={() => void handleSaveApplication()}
+              onOpenRating={() => setRatingOpen(true)}
+              onOpenEmail={() => setEmailOpen(true)}
               onGoToJDStep={() => setStep("jd")}
             />
           )}
@@ -725,6 +766,26 @@ export function StudioWorkspace() {
             description: `Loaded tailored draft for ${record.role_title}.`,
           });
         }}
+      />
+
+      <ResumeRatingDialog
+        open={ratingOpen}
+        onOpenChange={setRatingOpen}
+        profile={activePreviewProfile}
+        jobDescription={jobDescription}
+        previewLabel={
+          tailorResult && previewMode === "tailored"
+            ? "Tailored Draft"
+            : "Original Profile"
+        }
+      />
+
+      <EmailComposerDialog
+        open={emailOpen}
+        onOpenChange={setEmailOpen}
+        profile={activePreviewProfile}
+        matchReport={matchReport}
+        onExportPDF={handleExportPDF}
       />
     </div>
   );

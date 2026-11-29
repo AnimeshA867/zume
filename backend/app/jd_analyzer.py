@@ -234,6 +234,56 @@ _SECTION_HEADER_RE = {
 }
 
 
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_HIRING_EMAIL_PREFIXES = (
+    "career",
+    "careers",
+    "job",
+    "jobs",
+    "hr",
+    "hiring",
+    "talent",
+    "recruit",
+    "recruitment",
+    "people",
+    "apply",
+)
+
+
+def _extract_contact_emails(text: str) -> List[str]:
+    """Extract unique email addresses from JD, prioritizing hiring/careers addresses."""
+    seen: set[str] = set()
+    found: List[str] = []
+    for match in _EMAIL_RE.finditer(text):
+        email = match.group(0).rstrip(".,;)")
+        low = email.lower()
+        if low not in seen:
+            seen.add(low)
+            found.append(email)
+
+    def sort_key(addr: str) -> tuple[int, int]:
+        local = addr.split("@", 1)[0].lower()
+        is_hiring = any(local == p or local.startswith(p) for p in _HIRING_EMAIL_PREFIXES)
+        return (0 if is_hiring else 1, found.index(addr))
+
+    return sorted(found, key=sort_key)
+
+
+def _extract_company_name(lines: List[str]) -> str:
+    """Extract company name conservatively only when explicitly labeled."""
+    for line in lines[:12]:
+        m = re.match(
+            r"^(?:company|organization|employer|about)\s*:\s*(.+)$",
+            line.strip(),
+            re.IGNORECASE,
+        )
+        if m:
+            val = m.group(1).strip()
+            if val and len(val.split()) <= 8:
+                return val
+    return ""
+
+
 def _extract_role_title(lines: List[str]) -> str:
     for line in lines[:5]:
         stripped = line.strip()
@@ -247,16 +297,20 @@ def _extract_role_title(lines: List[str]) -> str:
         if prefix_match:
             return prefix_match.group(1).strip()
 
-    for line in lines[:3]:
+    for line in lines[:4]:
         stripped = line.strip()
         if not stripped or stripped.endswith("."):
+            continue
+        if re.match(
+            r"^(?:company|organization|employer|location|email|how\s+to\s+apply|we\s+are|about\s+us|our\s+team)\b",
+            stripped,
+            re.IGNORECASE,
+        ):
             continue
         if 2 <= len(stripped.split()) <= 8 and not any(
             h.match(stripped) for h in _SECTION_HEADER_RE.values()
         ):
-            if not re.match(r"^(?:we\s+are|about\s+us|our\s+team|company)\b", stripped, re.IGNORECASE):
-                return stripped
-        break
+            return stripped
     return ""
 
 
@@ -390,6 +444,8 @@ def analyze_job_description_local(job_description: str) -> JDAnalysisResponse:
 
     return JDAnalysisResponse(
         role_title=role_title,
+        company_name=_extract_company_name(lines),
+        contact_emails=_extract_contact_emails(text),
         required_skills=required_skills,
         preferred_skills=preferred_skills,
         responsibilities=responsibilities[:10],

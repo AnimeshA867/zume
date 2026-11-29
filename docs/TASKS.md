@@ -62,9 +62,19 @@ Last updated: 2026-11-29
 - [x] **Test**: All 26 offline tests + live Gemini parse-verification test (`test_live_gemini_parse_verification`), `npm run lint && npm run build`, and live 4-container `docker compose up -d --build` verified (`/health` + `http://localhost:3000/`)
 - [x] Add Certificate `url` support (backend schema + parser + frontend input + clickable PDF link), fix `"Analyze Locally"` feedback/scroll UX, add `README.md` + `.env.example` templates, and clean `.gitignore`
 
+## Phase 7 — Resume Rating & Zero-Config Company Email Composer
+- [x] Extract & prioritize company hiring emails (`contact_emails`) and `company_name` in `jd_analyzer.py` (`0` AI calls)
+- [x] Implement deterministic 100-pt Resume Rating rubric + optional Redis-cached Gemini Recruiter Critique (`resume_rater.py`, `POST /api/rate-resume`)
+- [x] Add `ResumeRatingDialog` (`Rate` button) and `EmailComposerDialog` (`Email` button with Gmail Web, `mailto:`, Copy, and `Export PDF First`)
+- [x] **Test**: Added `test_rating_and_email.py`, verified full `pytest` suite, `npm run lint && npm run build`, and Docker Compose stack rebuild
+
 ---
 
 ## Phase Test & Verification Log
+- **Phase 7 — Resume Rating & Zero-Config Company Email Composer (2026-11-29)**:
+  - `PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests -v` → **30 passed, 2 skipped in 1.88s** (includes `test_rating_and_email.py` for hiring email prioritization, local 100-pt rubric, Redis-cached Gemini critique, and `/api/rate-resume`).
+  - `cd frontend && npm run lint && npm run build` → **exit 0** (`✔ No ESLint warnings or errors`, `✓ Compiled successfully in 3.0s`).
+  - Rebuilt & verified all 4 Docker Compose containers (`zume-postgres`, `zume-redis`, `zume-backend`, `zume-frontend`).
 - **Phase 6 — Gemini Parse Verification & Full-Stack Docker Compose (2026-11-29)**:
   - `PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests -v` → **26 passed, 2 skipped in 1.65s** (includes `test_parse_verifier.py` unit, Redis cache, and `/api/parse-resume?verify_with_gemini=true` tests).
   - `RUN_LIVE_GEMINI_TESTS=1 PYTHONPATH=backend/app backend/.venv/bin/pytest backend/app/tests/test_parse_verifier.py -k test_live_gemini_parse_verification -v` → **1 passed in 10.97s**.
