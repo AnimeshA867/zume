@@ -1,4 +1,4 @@
 # Unmerged WIP: feat/resume-custom-fonts
 
 Base commit: 4f732de
-Commit step: 1/3 - initial spike and draft notes
+Commit step: 2/3 - experiment with edge-case handling
